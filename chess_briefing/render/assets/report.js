@@ -177,6 +177,7 @@
     var hisTurn = (ply % 2) === oppMoves;
     if (!nd.children || !nd.children.length) {
       list.innerHTML = '<p class="cb-note">Ende der erfassten Partien in dieser Linie.</p>';
+      gameLinks(list, color, toks);
     }
     (nd.children || []).forEach(function (c) {
       var k = nodes[c.path];
@@ -197,6 +198,42 @@
     host.querySelector("[data-t=next]").disabled = !kids;
     host.querySelector("[data-t=last]").disabled = !kids;
   }
+  // Linienende: Partien, deren Zugfolge mit dieser Linie beginnt, als Sprung in den Partie-Viewer
+  function gamesForLine(color, toks) {
+    var online = treeState.src === "online";
+    return (D.games || []).filter(function (g) {
+      var mv = D.viewer && D.viewer[g.id];
+      if (!mv || mv.length < toks.length || !!g.is_white !== (color === "white") || !!g.online !== online) return false;
+      for (var i = 0; i < toks.length; i++) if (mv[i].san !== toks[i]) return false;
+      return true;
+    });
+  }
+  function gameLinks(list, color, toks) {
+    if (!toks.length || !jumpToGame) return;
+    var gs = gamesForLine(color, toks);
+    if (!gs.length) {
+      if (treeState.src === "online") list.insertAdjacentHTML("beforeend", '<p class="cb-note">Diese Partie ist nicht in der Online-Stichprobe des Viewers.</p>');
+      return;
+    }
+    var box = document.createElement("div");
+    box.className = "cb-golist";
+    gs.forEach(function (g) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "tb-btn tb-btn--outline tb-btn--sm cb-golink";
+      var meta = document.createElement("span");
+      meta.className = "cb-golink__meta";
+      meta.textContent = (g.date || "ohne Datum") + " · " + ((g.is_white ? g.black : g.white) || "") + " · " + (g.result || "");
+      b.innerHTML = "<span>Partie öffnen</span>";
+      b.appendChild(meta);
+      b.title = (g.white || "") + " – " + (g.black || "") + ": im Partie-Viewer ab dieser Stellung weiterspielen";
+      b.onclick = function () { jumpToGame(g.id, toks.length); };
+      box.appendChild(b);
+    });
+    list.appendChild(box);
+  }
+  var jumpToGame = null;   // wird vom Partie-Viewer gesetzt
+  var viewer = document.getElementById("cb-viewer");
   var ex = document.getElementById("cb-explorer");
   if (ex) {
     // Navigation wie im Partie-Viewer: zurueck = ein Zug, vor = haeufigste Fortsetzung (erstes Kind)
@@ -241,7 +278,6 @@
 
   // ------------------------------------------------------------ Partie-Viewer
   var V = { id: null, ply: 0 };
-  var viewer = document.getElementById("cb-viewer");
   function gameById(id) { for (var i = 0; i < D.games.length; i++) if (D.games[i].id === id) return D.games[i]; }
   function fenAfter(moves, ply) {
     if (ply === 0) return moves.length ? moves[0].fen : "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -379,6 +415,22 @@
         viewer.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     });
+    // Sprung aus dem Eroeffnungsbaum: Filter so stellen, dass die Partie sichtbar ist, dann an der Stellung oeffnen
+    jumpToGame = function (id, ply) {
+      var src = gameById(id).online ? "online" : "otb";
+      if (F.src !== src) {
+        var sb = viewer.querySelector("[data-srcfilter] button[data-src='" + src + "']");
+        F.src = src;
+        viewer.querySelectorAll("[data-srcfilter] button").forEach(function (x) { x.setAttribute("aria-selected", x === sb ? "true" : "false"); });
+      }
+      F.year = "all"; F.col = "all";
+      viewer.querySelectorAll(".cb-years .tb-chip").forEach(function (x) { x.setAttribute("aria-pressed", x.dataset.year === "all" ? "true" : "false"); });
+      viewer.querySelectorAll("[data-colfilter] button").forEach(function (x) { x.setAttribute("aria-selected", x.dataset.col === "all" ? "true" : "false"); });
+      applyFilter();
+      openGame(id); showPly(ply);
+      lastNav = viewer;
+      viewer.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
     var firstOtb = viewer.querySelector(".cb-gcard[data-src='otb']") || viewer.querySelector(".cb-gcard");
     openGame(firstOtb.dataset.id);
   }

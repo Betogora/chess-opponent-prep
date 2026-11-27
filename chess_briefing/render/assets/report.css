@@ -98,6 +98,9 @@ body { font-size: .9375rem; }
 .cb-move .tb-bar { height: .5rem; }
 .cb-move .num { font-size: .8125rem; font-variant-numeric: tabular-nums; color: var(--muted-foreground); text-align: right; }
 .cb-tree-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.cb-golist { display: grid; gap: .3rem; margin-top: .35rem; }
+.cb-golink { justify-content: space-between; gap: .75rem; width: 100%; text-align: left; }
+.cb-golink__meta { color: var(--muted-foreground); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
 .cb-tree { font-size: .8125rem; line-height: 1.6; }
 .cb-tree ul { padding-left: 1rem; border-left: 1px dashed var(--border-strong); margin-left: .3rem; }
@@ -200,7 +203,7 @@ body { font-size: .9375rem; }
 .cb-foot { padding-top: 1rem; border-top: 1px solid var(--border); color: var(--subtle-foreground); font-size: .75rem; }
 
 @media print {
-  .cb-nav, .cb-vctl, .cb-gamelist, .cb-tree-actions { display: none !important; }
+  .cb-nav, .cb-vctl, .cb-gamelist, .cb-tree-actions, .cb-golist { display: none !important; }
   .cb-planpanel[hidden], .cb-colpanel[hidden] { display: block !important; }
   .cb-section { break-inside: auto; }
   .cb-moment, .cb-oprep, .cb-figure, .cb-key { break-inside: avoid; }
