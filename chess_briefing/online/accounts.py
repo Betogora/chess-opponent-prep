@@ -23,7 +23,7 @@ from collections import Counter
 import chess
 import chess.engine
 
-from .. import config, paths as P
+from .. import config, paths
 from ..openings import build_tree, main_lines
 from ..util import name_matches, read_json, strip_accents, write_json
 from .. import metrics
@@ -150,7 +150,7 @@ def _parallel(fn, items: list, deadline: float, workers: int = 6) -> set:
 
 
 def discover(ident, otb_games: list[dict], pdir) -> dict:
-    research = read_json(P.file(pdir, P.ACCOUNTS), {}) or {}
+    research = read_json(paths.file(pdir, paths.ACCOUNTS), {}) or {}
     deadline = time.time() + config.ONLINE_BUDGET_S       # nur fuer die breiten Schritte (Verein), siehe config
     skipped = []
     club = (ident.dsb or {}).get("club", "")
