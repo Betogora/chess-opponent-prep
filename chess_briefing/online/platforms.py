@@ -123,21 +123,41 @@ def lichess_find_teams(club: str, extra: list[str]) -> list[dict]:
     return list(teams.values())
 
 
-def lichess_team_games(team_id: str) -> list[dict]:
+def _starts_ms(t: dict) -> float:
+    """Turnierbeginn in ms: Arena liefert ms, Swiss einen ISO-Zeitstempel."""
+    s = t.get("startsAt")
+    if isinstance(s, (int, float)):
+        return float(s)
+    try:
+        return dt.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp() * 1000
+    except ValueError:
+        return 0.0
+
+
+def lichess_team_games(team_id: str, deadline: float | None = None,
+                       max_tournaments: int = config.TEAM_TOURNAMENTS_MAX) -> list[dict]:
+    """Partien der neuesten Vereinsturniere. Jeder Export enthaelt bei Team-Battles alle Teams (oft > 10 s je
+    Turnier), deshalb nur die neuesten max_tournaments und nur bis zur Frist."""
     hdr = {"Accept": "application/x-ndjson"}
     games = []
     arenas = _ndjson(fetch(f"{LI}/api/team/{team_id}/arena?max=300", ttl_hours=72, headers=hdr))
     swiss = _ndjson(fetch(f"{LI}/api/team/{team_id}/swiss?max=300", ttl_hours=72, headers=hdr))
-    for kind, tours in (("tournament", arenas), ("swiss", swiss)):
-        for t in tours:
-            finished = t.get("status") in (30, "finished")
-            txt = fetch(f"{LI}/api/{kind}/{t['id']}/games?moves=true", ttl_hours=24 * 365 if finished else 24, headers=hdr)
-            for g in _ndjson(txt):
-                rec = _lichess_rec(g)
-                if rec:
-                    rec["event"] = t.get("fullName") or t.get("name") or ""
-                    games.append(rec)
-            time.sleep(0.15)
+    tours = sorted([("tournament", t) for t in arenas] + [("swiss", t) for t in swiss], key=lambda x: -_starts_ms(x[1]))
+    todo = tours[:max_tournaments]
+    if tours:
+        note(f"Lichess-Team {team_id}: {len(tours)} Turniere, lade die neuesten {len(todo)}")
+    for n, (kind, t) in enumerate(todo):
+        if deadline and time.time() > deadline:
+            note(f"Lichess-Team {team_id}: Zeitbudget erreicht nach {n} von {len(todo)} Turnieren")
+            break
+        finished = t.get("status") in (30, "finished")
+        txt = fetch(f"{LI}/api/{kind}/{t['id']}/games?moves=true", ttl_hours=24 * 365 if finished else 24, headers=hdr)
+        for g in _ndjson(txt):
+            rec = _lichess_rec(g)
+            if rec:
+                rec["event"] = t.get("fullName") or t.get("name") or ""
+                games.append(rec)
+        time.sleep(0.15)
     return games
 
 
@@ -418,8 +438,12 @@ CC_PARALLEL = 4       # Monatsarchive je Chess.com-Spieler gleichzeitig (host_ga
 def chesscom_games(u: str, months: int = 24, cap: int = 400) -> list[dict]:
     arch = (_json(fetch(f"{CC}/player/{u.lower()}/games/archives", ttl_hours=24)) or {}).get("archives", [])
     out = []
-    months_urls = list(reversed(arch[-months:]))
-    this_month = dt.date.today().strftime("%Y/%m")
+    # Kalendermonate, nicht die letzten Archive: ein seit Jahren ruhender Account liefert sonst alte Partien als aktuell
+    today = dt.date.today()
+    first = today.year * 12 + today.month - 1 - (months - 1)
+    cutoff = f"{first // 12:04d}/{first % 12 + 1:02d}"
+    months_urls = [u for u in reversed(arch) if u[-7:] >= cutoff]
+    this_month = today.strftime("%Y/%m")
 
     def month(url):
         return (_json(fetch(url, ttl_hours=24 if url.endswith(this_month) else 24 * 365)) or {}).get("games", [])

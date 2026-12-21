@@ -296,6 +296,58 @@ class LichessTokens(unittest.TestCase):
             self.assertEqual(P._token(), "t3")
 
 
+class LichessTeamGames(unittest.TestCase):
+    """Grosse Vereinsteams (Hunderte Team-Battles) liessen die Online-Suche ohne Frist laufen."""
+
+    def _run(self, deadline, max_tournaments):
+        import json as _j
+        from unittest import mock
+        arenas = "\n".join(_j.dumps({"id": f"a{i}", "startsAt": 1_700_000_000_000 + i, "status": 30}) for i in range(5))
+        swiss = _j.dumps({"id": "s9", "startsAt": "2030-01-01T00:00:00Z", "status": "finished"})
+        loaded = []
+
+        def fake_fetch(url, **kw):
+            if url.endswith("/arena?max=300"):
+                return arenas
+            if url.endswith("/swiss?max=300"):
+                return swiss
+            loaded.append(url.split("/")[-2])
+            return ""
+        with mock.patch.object(P, "fetch", fake_fetch), mock.patch.object(P, "note", lambda m: None), \
+                mock.patch.object(P.time, "sleep", lambda s: None):
+            P.lichess_team_games("t", deadline=deadline, max_tournaments=max_tournaments)
+        return loaded
+
+    def test_newest_first_and_capped(self):
+        self.assertEqual(self._run(None, 3), ["s9", "a4", "a3"])     # Swiss (ISO-Datum) und Arena (ms) gemeinsam sortiert
+
+    def test_deadline_stops_loading(self):
+        import time as _t
+        self.assertEqual(self._run(_t.time() - 1, 40), [])
+
+
+class ChesscomWindow(unittest.TestCase):
+    """Ein ruhender Account (letzte Partien vor Jahren) darf keine alten Monate als 'aktuell' liefern."""
+
+    def test_only_calendar_months_in_window(self):
+        import datetime as dt
+        import json as _j
+        from unittest import mock
+        t = dt.date.today()
+        cur = f"{t.year:04d}/{t.month:02d}"
+        arch = [f"https://api.chess.com/pub/player/x/games/{m}" for m in ("2021/07", "2021/08", cur)]
+        loaded = []
+
+        def fake_fetch(url, **kw):
+            if url.endswith("/archives"):
+                return _j.dumps({"archives": arch})
+            loaded.append(url[-7:])
+            return _j.dumps({"games": []})
+        with mock.patch.object(P, "fetch", fake_fetch):
+            P.chesscom_games("x", months=36)
+        self.assertEqual(loaded, [cur])
+
+
 class AccountFeatures(unittest.TestCase):
     def test_first_name_must_be_own_part_of_username(self):
         from chess_briefing.online.accounts import first_in_username as f

@@ -75,6 +75,8 @@ ONLINE_SAMPLE = 100              # ... daraus 100 fuer die Analyse: gleichmaessi
 ONLINE_MIN_RECENT = 20           # weniger aktuelle Partien -> Rueckfall auf Fund-Partien (als veraltet markiert)
 ONLINE_BUDGET_S = 240            # Zeitbudget der Kandidatensuche fuer die breiten Schritte (Vereinsmitglieder,
                                  # Chess.com-Club); Namens-, Muster- und accounts.json-Kandidaten immer vollstaendig
+TEAM_TOURNAMENTS_MAX = 40        # Lichess-Vereinsteam: nur die neuesten Turniere laden (Team-Battle-Export oft > 10 s)
+ONLINE_HARD_LIMIT_S = 900        # spaetestens dann wartet prepare nicht mehr auf die Online-Suche (ab ihrem Start)
 
 # --- Spielerprofil (profile.py) -------------------------------------------
 ONLY_MOVE_GAP = 0.10             # scharf = zweitbester Zug mindestens 10 Prozentpunkte Erwartungswert schlechter

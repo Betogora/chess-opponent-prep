@@ -118,6 +118,7 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
             except Exception as ex:  # noqa: BLE001 - wird unten wie ein Fehler der Online-Suche gemeldet
                 disc["err"] = ex
         disc_thread = threading.Thread(target=_discover, daemon=True, name="online-discover")
+        disc_start = time.time()
         disc_thread.start()
 
     # ---------- Engine
@@ -137,7 +138,10 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
         # auch ohne Turnierpartien: Kandidaten ueber Verein, Namen und accounts.json; nur der Fingerabdruck entfaellt
         log("-- Online-Accounts" + ("" if games else " (ohne Turnierpartien: kein Eröffnungs-Fingerabdruck)"))
         from .online.accounts import build_online_section
-        disc_thread.join()
+        disc_thread.join(timeout=max(0.0, disc_start + config.ONLINE_HARD_LIMIT_S - time.time()))
+        if disc_thread.is_alive():
+            # als Fehler melden: ohne Ergebnis wuerde build_online_section die Suche synchron neu starten
+            disc["err"] = TimeoutError(f"nach {config.ONLINE_HARD_LIMIT_S} s abgebrochen, weiter ohne Online-Teil")
         try:
             if "err" in disc:
                 raise disc["err"]

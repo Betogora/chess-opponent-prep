@@ -169,7 +169,7 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
     li_pool = []
     teams = P.lichess_find_teams(club, research.get("lichess_teams", [])) if club else []
     for t in teams:
-        tg = P.lichess_team_games(t["id"])
+        tg = P.lichess_team_games(t["id"], deadline=deadline)
         # Team-Battles bringen Spieler fremder Teams mit: nur Spieler ohne Teamangabe (Vereinsturnier) oder mit
         # diesem Team zaehlen; Partien ohne solchen Spieler fallen weg (Speicher bei grossen Teams).
         own = lambda g, side: g[side] and g.get(f"{side}_team") in (None, "", t["id"])
