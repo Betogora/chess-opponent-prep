@@ -35,7 +35,7 @@ Stufe 3 - chess-opponent-research-deep (volle Recherche):
   python briefing.py line <slug> "1.e4 c5 2.d4 ..." --scope white|black|all
       Theorie-Linie mit Stockfish pruefen und als Beleg E<n> ablegen
   python briefing.py profile <slug> [...]
-      nur das Spielerprofil neu rechnen (aus dem Cache, z. B. nach calibrate)
+      nur das Spielerprofil neu rechnen (aus dem Cache)
   python briefing.py validate <slug>[/briefing | /briefing_ich-weiss] [--remap] [--restamp]
       matchplan.json pruefen (<slug> allein = research-deep) (Perspektive, Belege, Online/Turnier-Trennung, geaenderte Belege)
   python briefing.py render <slug>[/scout | /briefing | /briefing_ich-weiss] [...] [--no-me]
@@ -43,8 +43,6 @@ Stufe 3 - chess-opponent-research-deep (volle Recherche):
       --no-me: ohne Zielkorridor aus me.json (zum Weitergeben)
 
 Pflege und Weitergabe:
-  python briefing.py calibrate [--discover] [--sides 120]
-      Vergleichskurven fuer das Spielerprofil (Lichess-Uebertragungen, einmalig, ca. 1 Stunde) -> data/elo_curves.json
   python briefing.py course-add "<Suche>" --family "e4 c5 d4 cxd4 c3" --color white [--id N] [--decision "..."]
   python briefing.py pack         Zip ohne private Daten nach dist/
   python briefing.py migrate      alte Datei- und Ordnernamen (vor 1.1) umstellen und Reports neu rendern
@@ -73,6 +71,8 @@ def main(argv=None) -> int:
     p.add_argument("--no-nsv", action="store_true")
     p.add_argument("--seasons", type=int, default=8)
     p.add_argument("--no-online", action="store_true", help="Online-Account-Suche ueberspringen")
+    p.add_argument("--llm-plan", action="store_true", help="Stufe B: matchplan.json per Single-Shot-API erzeugen (Fallback: Auto-Kurzplan)")
+    p.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
     for name, budget, hlp in (("scout", 90, "Stufe scout-fast: Steckbrief ohne Engine"),
                               ("brief", 300, "Stufe briefing-medium: eine Farbe, Engine fuer die juengsten Partien")):
         q = sub.add_parser(name, help=hlp)
@@ -83,10 +83,12 @@ def main(argv=None) -> int:
         q.add_argument("--fide-id", type=int)
         q.add_argument("--fed")
         q.add_argument("--birth-year", type=int)
+        q.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
         if name == "brief":
             q.add_argument("--games", type=int, default=20, help="so viele juengste Partien analysieren (Standard 20)")
             q.add_argument("--depth", type=int)
             q.add_argument("--workers", type=int)
+            q.add_argument("--llm-plan", action="store_true", help="Stufe B: matchplan.json per Single-Shot-API erzeugen (Fallback: Auto-Kurzplan)")
     tm = sub.add_parser("team", help="Skill chess-opponent-team-prep: ganze Mannschaft mit einer Stufe vorbereiten")
     tm.add_argument("sources", nargs="+", help="Ligaserver-Mannschaftsseite, team.json oder mehrere Spieler-Eingaben")
     tm.add_argument("--stage", required=True, choices=["scout", "briefing", "research", "medium"],
@@ -98,6 +100,12 @@ def main(argv=None) -> int:
     tm.add_argument("--team", default="", help="Mannschaftsname (überschreibt den erkannten)")
     tm.add_argument("--budget", type=float, help="Zeitgrenze je Spieler in Sekunden (scout 90, briefing 300)")
     tm.add_argument("--games", type=int, default=20, help="briefing: analysierte Partien je Spieler (beide Farben: je die Hälfte)")
+    tm.add_argument("--llm-plan", action="store_true", help="Stufe B: matchplan.json je Spieler per Single-Shot-API erzeugen")
+    tm.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
+    pl = sub.add_parser("plan", help="Stufe B: matchplan.json per Single-Shot-API aus kompakter dossier.md erzeugen")
+    pl.add_argument("targets", nargs="+", help="Spieler-Ordner wie rademacher_bengt/briefing oder aflikus_chesscom")
+    pl.add_argument("--fallback-auto", action="store_true", help="ohne API-Key oder bei Fehler auf Auto-Kurzplan zurueckfallen")
+    pl.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
     rc = sub.add_parser("receive", help="ChessBase-PGN aus dem Browser entgegennehmen (ohne Download-Dialog)")
     rc.add_argument("input")
     rc.add_argument("--fide-id", type=int)
@@ -118,7 +126,7 @@ def main(argv=None) -> int:
     ca.add_argument("--id", type=int)
     ca.add_argument("--decision", action="append", help='"<Pfad> => <Zug> | Notiz" (nur mit Quelle)')
     ca.add_argument("--source", default="")
-    pr = sub.add_parser("profile", help="nur Spielerprofil neu rechnen (aus dem Cache, z. B. nach calibrate)")
+    pr = sub.add_parser("profile", help="nur Spielerprofil neu rechnen (aus dem Cache)")
     pr.add_argument("slugs", nargs="+")
     v = sub.add_parser("validate")
     v.add_argument("slug")
@@ -133,10 +141,6 @@ def main(argv=None) -> int:
     sub.add_parser("selftest", help="Offline-Tests")
     sub.add_parser("pack", help="Zip zum Weitergeben nach dist/")
     sub.add_parser("migrate", help="alte Datei- und Ordnernamen umstellen, Reports neu rendern")
-    cal = sub.add_parser("calibrate", help="Vergleichskurven fuer das Spielerprofil")
-    cal.add_argument("--discover", action="store_true", help="Turnierliste aus den Uebertragungen der Gegner ergaenzen")
-    cal.add_argument("--sides", type=int, help="Spielerseiten je Elo-Band (Standard 120)")
-    cal.add_argument("--workers", type=int)
     a = ap.parse_args(argv)
     if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
         sys.stdout.reconfigure(encoding="utf-8")
@@ -149,21 +153,46 @@ def main(argv=None) -> int:
         suite = unittest.defaultTestLoader.discover("tests", top_level_dir=".")
         return 0 if unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful() else 1
 
+    if getattr(a, "quiet", False):
+        from chess_briefing.util import set_quiet
+        set_quiet(True)
+    if a.cmd == "plan":
+        from chess_briefing import llm_plan
+        rc = 0
+        for t in a.targets:
+            rc = max(rc, llm_plan.generate_plan(t, fallback_auto=a.fallback_auto))
+        return rc
     if a.cmd == "migrate":
         from chess_briefing import paths
         return paths.migrate_all()
-    if a.cmd == "calibrate":
-        from chess_briefing import calibrate
-        return calibrate.run(a.sides, a.discover, a.workers)
     if a.cmd == "scout":
         from chess_briefing.modes import scout
         return scout.run(a.input, a.color, a.budget, a.fide_id, a.fed, a.birth_year)
     if a.cmd == "brief":
         from chess_briefing.modes import medium
-        return medium.run(a.input, a.color, a.games, a.budget, a.depth, a.workers, a.fide_id, a.fed, a.birth_year)
+        r = medium.run_result(a.input, a.color, a.games, a.budget, a.depth, a.workers, a.fide_id, a.fed, a.birth_year)
+        if a.llm_plan and r["rc"] == 0 and r.get("slug"):
+            from chess_briefing import llm_plan, paths as P
+            sub_name = P.stage_dir(P.player_dir(r["slug"]), "briefing", a.color).name
+            llm_plan.generate_plan(f"{r['slug']}/{sub_name}", fallback_auto=True)
+        return r["rc"]
     if a.cmd == "team":
         from chess_briefing.modes import team
-        return team.run(a.sources, a.stage, a.color, a.board1, a.boards, a.team, a.budget, a.games)
+        rc = team.run(a.sources, a.stage, a.color, a.board1, a.boards, a.team, a.budget, a.games)
+        if a.llm_plan and rc == 0 and a.stage in ("briefing", "research", "medium"):
+            from chess_briefing import lineup as L, llm_plan, paths as P
+            from chess_briefing.util import read_json
+            lu = L.load(a.sources, a.team)
+            st = P.stage(a.stage)
+            tdir = team.team_dir(lu["team"])
+            tdoc = read_json(team.data_path(tdir, lu["team"], st), {})
+            for p in tdoc.get("players") or []:
+                if p.get("status") == "ok" and p.get("slug"):
+                    target = (p["slug"] if st == "research"
+                              else f"{p['slug']}/{P.stage_dir(P.player_dir(p['slug']), 'briefing', p.get('color', 'both')).name}")
+                    llm_plan.generate_plan(target, fallback_auto=True)
+            team.render(tdir, st)
+        return rc
     if a.cmd == "receive":
         from chess_briefing import receiver
         return receiver.run(a.input, a.timeout, a.fide_id)
@@ -175,9 +204,19 @@ def main(argv=None) -> int:
         return 0
     from chess_briefing import pipeline
     if a.cmd == "prepare":
-        return pipeline.prepare_many(a.inputs, fide_id=a.fide_id, federation=a.fed, birth_year=a.birth_year,
-                                     depth=a.depth, workers=a.workers, force=a.force,
-                                     use_nsv=not a.no_nsv, seasons=a.seasons, use_online=not a.no_online)
+        rc = pipeline.prepare_many(a.inputs, fide_id=a.fide_id, federation=a.fed, birth_year=a.birth_year,
+                                   depth=a.depth, workers=a.workers, force=a.force,
+                                   use_nsv=not a.no_nsv, seasons=a.seasons, use_online=not a.no_online)
+        if a.llm_plan:
+            from chess_briefing import llm_plan
+            from chess_briefing.identify import resolve
+            for inp in a.inputs:
+                try:
+                    ident = resolve(inp, federation=a.fed, birth_year=a.birth_year, fide_id=a.fide_id)
+                    llm_plan.generate_plan(ident.slug, fallback_auto=True)
+                except Exception:  # noqa: BLE001
+                    pass
+        return rc
     if a.cmd == "line":
         return pipeline.line(a.slug, a.moves, a.scope, a.depth)
     if a.cmd == "course-add":

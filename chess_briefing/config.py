@@ -31,9 +31,8 @@ def find_engine() -> Path | None:
 
 # --- Engine -------------------------------------------------------------
 # Tiefenlimit statt Zeitlimit: reproduzierbar (Threads=1) und auf Windows-Laptops planbar.
-ENGINE_DEPTH = 18                # verdaechtige Zuege (Fehlerklassen, Schluesselstellungen)
-ENGINE_SHALLOW_DEPTH = 14        # Vorab-Rechnung aller Stellungen
-ENGINE_ALT_DEPTH = 14            # zweitbester Zug (MultiPV 2), wo der Spieler am Zug ist
+ENGINE_DEPTH = 16                # verdaechtige Zuege (Fehlerklassen, Win%-Loss)
+ENGINE_SHALLOW_DEPTH = 12        # Vorab-Rechnung aller Stellungen
 TRIAGE_LIVE = (0.10, 0.90)       # nachgerechnet wird ein Zug aus umkaempfter Stellung ...
 TRIAGE_LOSS = 0.03               # ... der vorab mehr als 3 Prozentpunkte Erwartungswert verliert
 ENGINE_CHUNK_PLIES = 24          # feste Abschnitte je Partie -> auch wenige Partien nutzen alle Kerne
@@ -66,7 +65,7 @@ THIN_MOVES_PHASE = 100
 STALE_YEARS = 3
 
 CHESSBASE_MAX_AGE_DAYS = 7       # ChessBase-PGN aus inbox/ wiederverwenden; aelter -> Hinweis zum Neuladen
-TREE_MAX_PLY = 16                # Eroeffnungsbaum bis 8 Zuege
+TREE_MAX_PLY = 24                # Eroeffnungsbaum bis 12 volle Zuege
 
 # --- Online-Accounts -----------------------------------------------------
 ONLINE_WINDOW_DAYS = 3 * 365     # nur Partien der letzten 3 Jahre
@@ -78,23 +77,5 @@ ONLINE_BUDGET_S = 240            # Zeitbudget der Kandidatensuche fuer die breit
 TEAM_TOURNAMENTS_MAX = 40        # Lichess-Vereinsteam: nur die neuesten Turniere laden (Team-Battle-Export oft > 10 s)
 ONLINE_HARD_LIMIT_S = 900        # spaetestens dann wartet prepare nicht mehr auf die Online-Suche (ab ihrem Start)
 
-# --- Spielerprofil (profile.py) -------------------------------------------
-ONLY_MOVE_GAP = 0.10             # scharf = zweitbester Zug mindestens 10 Prozentpunkte Erwartungswert schlechter
-PROFILE_MIN_MOVE = 8             # Zuege davor (meist Theorie) zaehlen nicht fuer scharf/ruhig
-PROFILE_MIN_CLASS_MOVES = 40     # darunter ist die Teil-Elo einer Stellungsart "duenn" (offen)
-PROFILE_SHRINK_MOVES = 150       # Gewicht der eigenen Elo in Zuegen (wenige Zuege -> Teil-Elo nahe seiner Elo)
-PROFILE_SPAN_FACTOR = 1.5        # Fehler streuen zwischen Amateurpartien staerker als rein zufaellig -> Spanne breiter
-PROFILE_SHRINK_GAMES = 5         # dasselbe fuer Partie-Kennzahlen (Partien bzw. Faelle)
-PROFILE_SKILL_DIFF = 100         # rechenstark/-schwach ab diesem Abstand der Teil-Elo scharf - ruhig
-PROFILE_MIN_GAMES = 6
-PROFILE_MIN_RESULTS = 8
-PROFILE_MIN_CASES = 5
-PROFILE_MIN_CLOCK = 5
-PROFILE_MIN_COLOR_GAMES = 8
-ME_ADJUST = 50                   # eigene Staerke/Schwaeche verschiebt die eigene Teil-Elo um so viel (Annahme)
+# --- Eigenprofil (profile.py) ---------------------------------------------
 ME_MAX_PLAN_STEPS = 2            # hoechstens so viele Plan-Schritte je Farbe duerfen sich auf M-Belege stuetzen
-
-# --- Kalibrierung (calibrate.py) ------------------------------------------
-CALIB_BAND_LO, CALIB_BAND_W, CALIB_BANDS = 1400, 200, 6   # 1400-1599 ... 2400-2599
-CALIB_SIDES = 120                # Spielerseiten je Band
-CALIB_MIN_BASE_SEC = 3600        # nur lange Bedenkzeit

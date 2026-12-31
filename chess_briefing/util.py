@@ -136,6 +136,20 @@ def read_json(path: Path, default=None):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+_quiet = False
+_QUIET_PREFIXES = ("    ", "  online: ", "  chess-results:", "  Stockfish ", "  Stellungs-Cache:", "   · ")
+
+
+def set_quiet(q: bool) -> None:
+    """Unterdrueckt reine Fortschritts-/Detailzeilen im Log (token-sparend fuer KI-Agenten)."""
+    global _quiet
+    _quiet = bool(q)
+
+
+def is_quiet() -> bool:
+    return _quiet
+
+
 def set_log_tag(tag: str | None) -> None:
     """Kennzeichen fuer alle Logzeilen dieses Threads (z. B. "1" bei mehreren Gegnern parallel)."""
     _local.tag = tag
@@ -146,6 +160,8 @@ def log_tag() -> str | None:
 
 
 def log(msg: str) -> None:
+    if _quiet and msg.startswith(_QUIET_PREFIXES):
+        return
     tag = log_tag()
     if tag:
         msg = "\n".join(f"[{tag}] {line}" if line else line for line in msg.split("\n"))

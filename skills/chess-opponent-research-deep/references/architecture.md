@@ -45,29 +45,29 @@ Quellen (sources/)       jede Quelle gekapselt; Ausfall wird protokolliert, Lauf
 games.py                 PGN → Datensätze, Dublettenabgleich über Quellen hinweg (merge: Monat, Gegner, Farbe, 16 Halbzüge);
                          Partien ohne Datum/Ergebnis (Result "*") laufen mit, Scores zählen nur Partien mit Ergebnis
 ratings.py               FIDE-Elo-Verlauf
-engine.py                Stockfish: Vorab-Rechnung aller Stellungen (Tiefe 14), verdächtige Züge nachgerechnet (Tiefe 18),
-                         zweitbester Zug (MultiPV 2, Tiefe 14) wo der Spieler am Zug ist; je Stellung Bewertung, WDL,
-                         bester Zug, Hauptvariante; Matt ohne Engine
-metrics.py               je Zug: Erwartungswert, Fehlerklasse, Kipp-Punkt, Phase, Uhr; je Farbe/Phase aggregiert
-openings.py              Lichess-ECO-Namen (CC0, Stellungsvergleich), Eröffnungsbaum
+engine.py                Stockfish: Vorab-Rechnung aller Stellungen (Tiefe 12), verdächtige Züge warm/tief nachgerechnet
+                         (Tiefe 16); je Stellung Bewertung, WDL, bester Zug, Hauptvariante; Matt ohne Engine
+metrics.py               je Zug: Erwartungswert, Fehlerklasse, Kipp-Punkt, Partiesegmente (angelehnt an Lichess), Uhr;
+                         je Farbe/Phase aggregiert
+openings.py              Lichess-ECO-Namen (CC0, Stellungsvergleich), Eröffnungsbaum (bis 12 Züge / 24 Halbzüge)
 online/                  Online-Accounts und Kurse
   ├ platforms.py         Lichess/Chess.com-Endpunkte, Vollexport (inkrementell), geschichtete Stichprobe, Team-Mitglieder
   ├ lichess_analysis.py  Lichess-Serveranalyse → Stellungsformat von engine.py (kein lokales Stockfish fuer online)
   ├ fingerprint.py       Eröffnungs-Fingerabdruck (Lift gegenüber allen Kandidaten)
   ├ rating_map.py        Online-Wertung → erwartete Elo (nichtlinear je Plattform/Bedenkzeit), DWZ → Elo, Plausibilität (z)
   ├ accounts.py          Kandidaten, Konfidenzformel (WEIGHTS), accounts.json (inkl. username_patterns), Online-Vollbaum,
-  │                      Trends, Abgleich, Belege O…; läuft auch ohne Turnierpartien (dann ohne Fingerabdruck)
+  │                      Trends, Abgleich, Analyse-Auswahl-Bias-Prüfung, Belege O…; Fallback-Schach-DNA (Schnell/Klassisch)
   └ chessable.py         Accountprüfung, Kurssuche, Kursfamilien-Abgleich (data/course_signatures.json)
-profile.py               Spielerprofil: 8 Achsen (Vorliebe getrennt von Können), Teil-Elo je Stellungsart/Phase über
-                         Vergleichskurven, Typ-Etikett, Belege P…; Zielkorridor aus me.json, Belege M…
-calibrate.py             Vergleichskurven aus Lichess-Übertragungen (FIDE-Elo, lange Bedenkzeit) → data/elo_curves.json
+chess_dna.py             Schach-DNA (Prep): 6 entkoppelte Kompetenz-Scores (10–90 via tanh, getrennt Weiß/Schwarz),
+                         5 Stil-Achsen (-100..+100), 6 Archetypen per Softmax, Partiesegmente, Empirical-Bayes-Glättung
+profile.py               Schlanke Fassade auf chess_dna.py: Belege P… + Zielkorridor aus me.json (Belege M…)
 dossier.py               Belege F… (mit scope white/black/all), Schlüsselstellungen K…, dossier.md
   ▼
 [Agent schreibt matchplan.json]
   ▼
-validate.py              Pflichtfelder, Perspektive, Online/Turnier-Trennung, legale Züge, Zahlen ↔ Belege, Floskeln
+validate.py              Kompakt- (3 Bullets/Farbe) & Legacy-Schema, Perspektive, Online/Turnier-Trennung, Zahlen ↔ Belege
 pipeline.validate        + Beleg-Stempel (_evidence_snapshot)
-render/                  html.py (Abschnitte), charts.py (SVG), assets/ (UI-CSS, report.css, report.js)
+render/                  html.py (5 schlanke Sektionen + Schach-DNA-Spinnennetz), scout.py, team.py, assets/ (CSS/JS)
 maintenance.py           setup, doctor, pack
 ```
 
@@ -130,17 +130,17 @@ Namen stehen zentral in `chess_briefing/paths.py`; alte Namen (vor 1.1) liest da
 | `research/online_accounts.json` | Kandidaten mit Konfidenz und Begründung, Stichprobe |
 | `research/accounts.json` | manuelle Entscheidungen (Accounts, Teams, Clubs, `extra_candidates`, `username_patterns`) |
 
-Projektwurzel: `me.json` (Voreinstellung Eigenprofil, privat, nicht in `pack`). `chess_briefing/data/elo_curves.json`
-(Vergleichskurven, nur Durchschnittswerte, in `pack`), `data/calibration_tours.json` (Turnierliste dafür).
+Projektwurzel: `me.json` (Voreinstellung Eigenprofil, privat, nicht in `pack`).
+`docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf` (1-seitige Methodenreferenz).
 
-## Spielerprofil
-- „scharf“ = Stellung mit nur einem guten Zug: der zweitbeste Zug (MultiPV 2) ist ≥ `ONLY_MOVE_GAP` schlechter;
-  Endspiel eigene Klasse; Züge vor `PROFILE_MIN_MOVE` zählen nicht.
-- Teil-Elo = Fehlerquote der Klasse über die Kurve `ln(Quote) = a + b·(Elo−2000)/100` in Elo übersetzt, vorher mit
-  `PROFILE_SHRINK_MOVES` Zügen zur Quote seiner Elo gezogen; Spanne aus ±√(Fehler+1).
-- Partie-Charakter nur aus fehlerunabhängigen Merkmalen; Vergleich mit Mittel/Streuung seines Ratingbands.
-- Etikett: Angreifer/Stratege aus dem Partie-Charakter, rechenstark/-schwach ab `PROFILE_SKILL_DIFF` Abstand der
-  Teil-Elo scharf − ruhig (größer als die Spannen), sonst Allrounder.
-- Zielkorridor: Stellungsart mit dem kleinsten Abstand seiner Teil-Elo zu deiner Elo; je höchstens eine Stufe für
-  Streuung (Sieg nötig / Remis reicht / deutlich stärker) und eigenen Stil.
-- Grenzen: Gegnerstärke fließt nicht in die Kurven ein; Kurven gelten für lange Bedenkzeit.
+## Schach-DNA (Prep)
+Vollständige Methodenreferenz auf 1 Seite DIN A4: `docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf`.
+- **Partiesegmente (angelehnt an Lichess):** dynamisch über Leicht-/Schwerfiguren, ausgedünnte Grundreihe und 2×2-Durchmischung (> 150) sowie Endspiel ab `<= 6` Figuren.
+- **6 entkoppelte Kompetenz-Scores (10–90 via `50 + 40 * tanh(z)`):**
+  1. `Eröffnung` (55 % relativer Fehler in Eröffnung + 45 % Bewertung am Übergang)
+  2. `Taktik-Schärfe` (55 % relative Fehlerquote im scharfen Drittel vs. `1.15` + 45 % geglätteter Score vs. Gesamtschnitt; **kein** Out-of-Book-Drop, **keine** Wippe)
+  3. `Ruhige Position` (55 % relative Fehlerquote im ruhigen Drittel vs. `0.85` + 45 % geglätteter Score vs. Gesamtschnitt; **kein** Endspiel-Drop, **keine** Wippe)
+  4. `Endspiel-Technik` (55 % Genauigkeitsentwicklung Mittelspiel → Endspiel + 45 % Score in echten Endspielen `<= 6` Figuren vs. Gesamtschnitt; **`0 %` früher Damentausch**)
+  5. `Vorteils-Verwertung` (Empirical-Bayes-geglättete Gewinnquote bei `>= +2,0` Bauern gegen `70 %`)
+  6. `Zähigkeit & Uhr` (62 % Rettung bei `<= -2,0` gegen `24 %` + 38 % Zeitnot-Fehlerfaktor gegen `1,5×`; ohne Uhrdaten `100 %` Verteidigung)
+- **Zielkorridor (`me.json`):** vergleicht `Taktik-Schärfe` vs. `Ruhige Position` (plus `goal` und `style` jeweils ±1).

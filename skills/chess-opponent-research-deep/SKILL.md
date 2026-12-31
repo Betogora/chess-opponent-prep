@@ -22,8 +22,8 @@ python -m pip install -r requirements.txt
 python briefing.py setup      # lädt Stockfish (offizielles GitHub-Release) nach tools/stockfish
 python briefing.py doctor     # muss "Alles bereit." melden
 python briefing.py selftest   # Offline-Tests, müssen OK sein
-python briefing.py calibrate  # einmalig, 1–2 h: Vergleichskurven für das Spielerprofil (Teil-Elo)
 ```
+*(Keine Kalibrierung mehr nötig: die Schach-DNA arbeitet Elo-unabhängig direkt auf den Partien des Gegners.)*
 Python ≥ 3.12. Kein Login, kein API-Schlüssel nötig. Optional `.env` mit `LICHESS_TOKEN=` (persönlicher Lichess-Token
 ohne Schreibrechte, höchstens `team:read`): schaltet die Team-Mitgliederliste frei und hebt das Ratenlimit.
 
@@ -121,9 +121,12 @@ geprüfte Accounts mit Konfidenz und Grund der Ablehnung, was noch helfen würde
 `inbox/`, Account-Hinweis in `accounts.json`). Ein „leerer“ Bericht ist ausdrücklich erlaubt und besser als ein
 Matchplan aus ein, zwei Partien. Liefert der Nutzer nichts nach, ist der Gegner damit abgeschlossen.
 
-### 4. Matchplan schreiben
-Lies `output/players/<slug>/research/dossier.md` vollständig. Abschnitt „Spielerprofil“ → `profile_summary`; Abschnitt „Abgleich mit dir“
-(nur mit `me.json`) → Zielkorridor moderat in Plan und Reihenfolge der Karten einarbeiten. Schreibe `output/players/<slug>/research/matchplan.json` nach
+### 4. Matchplan schreiben (Stufe B, token-minimal)
+Nutze mit `.env`-Key `python briefing.py plan <slug>` (oder `--llm-plan` bei `prepare`): zustandsloser Single-Shot-Aufruf
+mit lokaler Validierung und max. 1 Reparatur-Versuch. Ohne `.env`-Key lies die kompakte
+`output/players/<slug>/research/dossier.md` (enthält alle Belege `F…`/`O…`/`P…`/`M…` und Schach-DNA-Scores ohne
+redundante Vollbäume) und schreibe `output/players/<slug>/research/matchplan.json` im **Kompakt-Format** (maximal
+**3 Stichpunkte** in `bullets` je Farbe) nach
 [references/matchplan-schema.md](references/matchplan-schema.md) im Stil von [references/writing-guide.md](references/writing-guide.md).
 
 Arbeitsweise, die gute Pläne liefert:

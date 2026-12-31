@@ -24,8 +24,8 @@ Laufzeit, Status) und je Spieler ein Knopf; darunter der vollständige Einzelrep
 
 ## 2. Aufstellung einlesen und Stufe ausführen
 ```bash
-python briefing.py team "<Mannschaftsseite | team.json | Spieler1 Spieler2 ...>" --stage scout|briefing|research \
-    [--boards 101-108] [--color white|black|both | --board1 white|black] [--team "<Name>"]
+python briefing.py team "<Mannschaftsseite | team.json | Spieler1 Spieler2 ...>" --stage scout|briefing|research -q \
+    [--boards 101-108] [--color white|black|both | --board1 white|black] [--team "<Name>"] [--llm-plan]
 ```
 - Ligaserver-Seiten (`…/ligen/<liga>-<saison>/m/<id>/`, z. B. von nsv-online.de oder schachbezirk-hannover.de)
   liest das Programm selbst (Nr., Name, DWZ).

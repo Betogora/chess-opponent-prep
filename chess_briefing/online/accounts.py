@@ -703,13 +703,52 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
         return {"accounts": summ, "active": False}
     # Lichess-Serveranalyse statt lokalem Stockfish: analysierte Partien laufen durch dieselbe Auswertung wie Turnierpartien
     ann, analysed = {}, []
+    pos_by_id = {}
     for g in games:
         if g.get("platform") == "lichess" and g.get("analysis"):
             gg = LA.as_game(g)
             pos = LA.positions(gg)
             if pos:
                 ann[g["id"]] = metrics.annotate_game(gg, pos)
+                pos_by_id[g["id"]] = pos
                 analysed.append(gg)
+    # Analyse-Auswahl-Bias pruefen (Vereinsspieler analysieren oft bevorzugt Siege oder Niederlagen)
+    bias_warning = None
+    an_scores = [g["player_score"] for g in games if g["id"] in ann and g.get("player_score") is not None]
+    un_scores = [g["player_score"] for g in games if g["id"] not in ann and g.get("player_score") is not None]
+    if len(an_scores) >= 4 and len(un_scores) >= 4:
+        diff = (sum(an_scores) / len(an_scores)) - (sum(un_scores) / len(un_scores))
+        if abs(diff) >= 0.14:
+            bias_warning = (f"Analyse-Auswahl-Bias erkannt ({diff * 100:+.0f} % Score-Differenz zwischen "
+                            f"voranalysierten und unanalysierten Online-Partien).")
+    # Fallback fuer reine Online-Gegner (Chess.com oder Lichess ohne Server-Analyse)
+    dna_online = None
+    if len(otb_games) < 5 and len(analysed) < 12 and config.find_engine():
+        from .. import engine as _eng
+        speed_rank = {"classical": 0, "rapid": 1, "blitz": 2, "daily": 3, "correspondence": 3}
+        cand = [g for g in games if g["id"] not in ann and len(g.get("ucis", [])) >= 4]
+        cand.sort(key=lambda g: g.get("date", ""), reverse=True)
+        cand.sort(key=lambda g: speed_rank.get(g.get("speed"), 4))
+        pick = [LA.as_game(g) for g in cand[:20]]
+        if pick:
+            try:
+                loc_pos = _eng.analyse_games(pick, pdir.parent / "analysis")
+                for gg in pick:
+                    if gg["id"] in loc_pos:
+                        ann[gg["id"]] = metrics.annotate_game(gg, loc_pos[gg["id"]])
+                        pos_by_id[gg["id"]] = loc_pos[gg["id"]]
+                        analysed.append(gg)
+                bias_warning = None  # lokale Analyse aller gewaehlten Partien ist unverzerrt
+            except Exception as ex:  # noqa: BLE001 - Online-Teil bleibt auch ohne Engine nutzbar
+                from ..util import log as _log
+                _log(f"   ! Lokale Online-Analyse übersprungen: {type(ex).__name__}: {ex}")
+    if len(otb_games) < 5 and len(analysed) >= 4:
+        from .. import chess_dna as _dna
+        slow = [gg for gg in analysed if gg.get("speed") in ("rapid", "classical")]
+        if len(slow) >= 8:
+            dna_online = _dna.build_chess_dna(ident, slow, ann, pos_by_id, source_label="Online (Schnell/Klassisch)")
+        else:
+            dna_online = _dna.build_chess_dna(ident, analysed, ann, pos_by_id, source_label="Online")
     positions = ann_positions(ann)
     # Vollbaum aus ALLEN Partien (Zaehlung wie der Spieler-Explorer), Bewertungen aus den analysierten Stichprobenpartien
     min_n = max(1, min(5, len(pool) // 400))
@@ -719,7 +758,7 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
     trends = move_trends(pool, trees)
     quality = None
     if len(analysed) >= 10:
-        quality = {"n": len(analysed),
+        quality = {"n": len(analysed), "bias_warning": bias_warning,
                    "color_stats": {"white": metrics.color_stats(analysed, ann, True), "black": metrics.color_stats(analysed, ann, False)},
                    "time": metrics.time_stats(analysed, ann), "key_moments": metrics.key_moments(analysed, ann, limit=6)}
     cmp = compare_trees(otb_trees, trees)
@@ -743,7 +782,7 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
                                              "player_score", "speed", "url", "platform", "account", "event")})
     return {"active": True, "accounts": summ, "trees": trees, "comparison": cmp, "signatures": sigs,
             "facts": facts, "games": cards, "viewer": viewer, "n_games": len(pool), "n_sample": len(games), "quality": quality,
-            "trends": trends, "tree_min_n": min_n,
+            "dna_online": dna_online, "trends": trends, "tree_min_n": min_n,
             "course_search": _course_candidates(otb_trees)}
 
 

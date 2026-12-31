@@ -16,10 +16,10 @@ Der Leser sitzt vor der Partie und hat zwei Minuten. Jede Zeile muss eine Entsch
 7. **Eröffnungskarten je Farbe:** seine tatsächlichen Linien (Baum) → sein erster Fehler/Abweichpunkt → was ich dort spiele.
    Bei mehreren Möglichkeiten (er spielt mal X, mal Y) je eine Karte. Höchstens ein Kernpunkt in `summary` zur Eröffnung.
 8. **Perspektive:** `as_white` beschreibt, was ICH mit Weiß tue, gestützt auf SEINE Schwarzpartien.
-9. **Spielerprofil (`profile_summary`):** ein Satz Typ (Vorliebe + Können, mit Zahl aus P…), ein Satz Hebel (die eine
-   Handlung, die daraus folgt). Vorliebe (Partie-Charakter) und Können (Teil-Elo scharf/ruhig) nicht vermischen.
-   Teil-Elo ist eine Schätzung mit Spanne: „im Scharfen ~1850 (±120)“, nie als exakte Zahl. „Allrounder (unsicher)“
-   heißt: keine klare Stilschwäche belegt – dann keinen Stil-Hebel erfinden, sondern Phase, Uhr oder Eröffnung nutzen.
+9. **Schach-DNA (Prep) statt Teil-Elo:** Die 6 Kompetenzen (`Eröffnung`, `Taktik-Schärfe`, `Ruhige Position`,
+   `Endspiel-Technik`, `Vorteils-Verwertung`, `Zähigkeit & Uhr`) sind unabhängig voneinander (10–90, neutral = 50).
+   Ein Spieler kann sowohl taktisch als auch positionell stark (oder schwach) sein – keine künstliche Wippe annehmen!
+   Beachte die Vertrauens-Ampel je Farbe (`Belastbar` ≥ 20, `Tendenz` 10–19, `Dünn` < 10).
 10. **Eigenprofil (M…) nur moderat:** Der Zielkorridor gibt die Richtung (ruhig ↔ scharf), der Plan bleibt ein Plan gegen
    IHN. Höchstens 2 Plan-Schritte je Farbe stützen sich auf M… (Validator). Die Eröffnungskarte, die das Repertoire
    des Nutzers trifft, kommt zuerst (der Report markiert sie). Nutzerangaben sind Annahmen: „nach deiner Angabe …“.
@@ -31,6 +31,6 @@ Der Leser sitzt vor der Partie und hat zwei Minuten. Jede Zeile muss eine Entsch
 - Keine Wiederholung derselben Zahl in mehreren Blöcken, außer in `summary`.
 - Kein Fettdruck, keine Ausrufezeichen, keine Emojis.
 
-## Umfang
-- `summary`: 3 Punkte, davon höchstens einer zur Eröffnung. `plan`: 4–6 Schritte je Farbe (siehe Punkt 6). `avoid`: 1–3.
-  `watch`: 2–4. `moments`: nur Stellungen mit klarer Lehre. `caveats` weglassen (wird nicht angezeigt); Datenlage in `watch`.
+## Umfang (Kompakt-Format)
+- Je Farbe (`as_white`, `as_black`) maximal **3 kurze, konkrete Stichpunkte** in `bullets` (`Eröffnung`, `Mittelspiel`,
+  `Druck & Endspiel`). Keine Wiederholung derselben Zahl, keine Floskeln.

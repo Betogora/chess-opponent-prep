@@ -117,15 +117,6 @@ def doctor(quiet: bool = False, need_engine: bool = True) -> int:
         ok, msg = check_token()
         if not quiet or "ungültig" in msg:
             log(f"  {'✓' if ok else '·'} Lichess-Token: {msg}")   # optional, daher kein Fehler
-        from .profile import load_curves
-        curves = load_curves()
-        if not curves:
-            log("  · Vergleichskurven fehlen (Spielerprofil ohne Teil-Elo) → python briefing.py calibrate")
-        elif eng and (curves.get("meta") or {}).get("engine") != name:
-            log(f"  · Vergleichskurven mit {curves['meta'].get('engine')} gerechnet, Engine jetzt {name} "
-                "→ python briefing.py calibrate (bis dahin gelten die alten Kurven)")
-        else:
-            say(True, f"Vergleichskurven ({curves['meta'].get('games')} Partien, {curves['meta'].get('created')})")
         try:
             config.PLAYERS_DIR.mkdir(parents=True, exist_ok=True)
             (config.PLAYERS_DIR / ".write_test").write_text("ok")

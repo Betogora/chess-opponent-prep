@@ -6,12 +6,10 @@ Unterschiede zu opponent-prep:
   * Matt-Stellungen werden ohne Engine korrekt bewertet (dort lag der 19.999-Bauern-Fehler).
   * Bester Zug + kurze Hauptvariante je Stellung -> konkrete Verbesserungen in den Schluesselstellungen.
 
-Ablauf je Partie (drei Durchgaenge, jeder Abschnitt mit leerem Hash -> Ergebnis unabhaengig von der Verteilung):
+Ablauf je Partie (zwei Durchgaenge, jeder Abschnitt mit leerem Hash -> Ergebnis unabhaengig von der Verteilung):
   1. Vorab: alle Stellungen in ENGINE_SHALLOW_DEPTH.
   2. Nachrechnen: nur verdaechtige Zuege (umkaempfte Stellung, Verlust > TRIAGE_LOSS) beide Stellungen in ENGINE_DEPTH.
-     Gemessen an 8 Partien: findet alle Fehler/Patzer der vollen Tiefe-18-Analyse bei rund einem Drittel der Zeit.
      Liegen beide Stellungen im selben Abschnitt, rechnet der Vorab-Auftrag sie gleich danach mit warmem Hash nach.
-  3. Zweitbester Zug: Stellungen, in denen der Spieler am Zug ist, MultiPV 2 in ENGINE_ALT_DEPTH ("alt").
 """
 from __future__ import annotations
 
@@ -155,18 +153,6 @@ def _position(info, board: chess.Board) -> dict:
             "depth": info.get("depth")}
 
 
-def _alt(infos, board: chess.Board, depth: int) -> dict:
-    """Beste und zweitbeste Fortsetzung (MultiPV 2); bei nur einem legalen Zug fehlt die zweite."""
-    a = infos[0]
-    out = {"depth": depth, "cp": a["score"].white().score(mate_score=MATE_CP), "wdl": _wdl_white(a, board),
-           "best": a["pv"][0].uci() if a.get("pv") else None, "cp2": None, "wdl2": None, "best2": None}
-    if len(infos) > 1 and infos[1].get("pv"):
-        b = infos[1]
-        out.update(cp2=b["score"].white().score(mate_score=MATE_CP), wdl2=_wdl_white(b, board),
-                   best2=b["pv"][0].uci())
-    return out
-
-
 def _run_job(eng: chess.engine.SimpleEngine, job: tuple, slot_dir: Path | None, slots: int) -> tuple[dict, dict]:
     """Ein Abschnitt: Stellungen `indices` einer Partie in fester Tiefe, frischer Hash (ucinewgame).
     deep = (Tiefe, (erste, letzte Stellung des Abschnitts), bekannte Vorab-Ergebnisse, Stellungen mit Cache-Treffer):
@@ -183,11 +169,7 @@ def _run_job(eng: chess.engine.SimpleEngine, job: tuple, slot_dir: Path | None, 
                 boards[i] = board.copy(stack=False)
             if i in want:
                 t = _terminal(board)
-                if multipv == 1:
-                    out[i] = t or _position(eng.analyse(board, chess.engine.Limit(depth=depth), game=key), board)
-                elif t is None and board.legal_moves:
-                    infos = eng.analyse(board, chess.engine.Limit(depth=depth), game=key, multipv=multipv)
-                    out[i] = _alt(infos, board, depth)
+                out[i] = t or _position(eng.analyse(board, chess.engine.Limit(depth=depth), game=key), board)
             if i < max(last, span[1]):
                 board.push(chess.Move.from_uci(ucis[i]))
         if deep:
@@ -338,37 +320,15 @@ class PositionCache:
             self.db.close()
 
 
-def alt_positions(g: dict, pos: list[dict], alt_all: bool = False) -> list[int]:
-    """Stellungen, deren zweitbester Zug das Spielerprofil tatsaechlich auswertet (profile.move_class/side_stats):
-    eigener Zug (alt_all: beide Seiten), umkaempft (LIVE_MIN..LIVE_MAX vor dem Zug), ab Zug PROFILE_MIN_MOVE,
-    nicht im Endspiel. Alle anderen Stellungen brauchen keinen MultiPV-2-Lauf."""
-    from .metrics import phases_for
-    phases = phases_for(g["ucis"])
-    out = []
-    for i in range(len(g["ucis"])):
-        white = i % 2 == 0
-        if not alt_all and white != g["is_white"]:
-            continue
-        if i // 2 + 1 < config.PROFILE_MIN_MOVE or phases[i] == "Endspiel" or pos[i].get("depth") is None:
-            continue
-        e = _exp_white(pos[i])
-        e = e if white else 1 - e
-        if config.LIVE_MIN <= e <= config.LIVE_MAX:
-            out.append(i)
-    return out
-
-
 def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
-                  workers: int | None = None, force: bool = False, alt_all: bool = False,
+                  workers: int | None = None, force: bool = False,
                   deadline: float | None = None) -> dict[str, list[dict]]:
-    """alt_all: zweitbester Zug fuer beide Seiten (Kalibrierung), sonst nur wo der Spieler am Zug ist.
-    Je Partie nacheinander: base (alle Stellungen) -> deep (verdaechtige Zuege) -> alt (nur wo das Profil ihn nutzt).
+    """Je Partie nacheinander: base (alle Stellungen) -> deep (verdaechtige Zuege).
     Bereits bekannte Stellungen kommen aus dem Stellungs-Cache.
     deadline (time.monotonic): danach keine neuen Ergebnisse mehr abwarten; zurueck kommen nur fertige Partien
-    (die schnellen Stufen). None = bis alle Partien fertig sind (research, Kalibrierung)."""
+    (die schnellen Stufen). None = bis alle Partien fertig sind (research)."""
     depth = depth or config.ENGINE_DEPTH
     shallow = min(config.ENGINE_SHALLOW_DEPTH, depth)
-    alt_depth = config.ENGINE_ALT_DEPTH
     workers = workers or config.ENGINE_WORKERS
     size = config.ENGINE_CHUNK_PLIES
     engine = config.find_engine()
@@ -386,24 +346,21 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
         if d.get("engine") != eid:
             d = {}                 # andere Engine-Version -> neu rechnen
         base_ok = d.get("depth", 0) >= depth and len(d.get("positions", [])) == len(g["ucis"]) + 1
-        if base_ok and d.get("alt_depth", 0) >= alt_depth:
+        if base_ok:
             results[g["id"]] = d["positions"]
             continue
-        todo[g["id"]] = {"g": g, "cache": d if base_ok else None, "base": {}, "deep": {}, "alt": {}, "left": 0,
+        todo[g["id"]] = {"g": g, "cache": None, "base": {}, "deep": {}, "left": 0,
                          "stage": "start", "fens": None}
     if not todo:
         return results
 
     pcache = PositionCache(eid, legacy=engine.name)
-    n_new = sum(1 for st in todo.values() if st["cache"] is None)
     plan = f"Tiefe {shallow}, verdächtige Züge {depth}" if depth > shallow else f"Tiefe {depth}"
-    log(f"  {eid} ({plan}, zweitbester Zug Tiefe {alt_depth} wo das Profil ihn nutzt, "
-        f"{workers} Prozesse): {n_new} Partien neu, {len(todo) - n_new} nur zweitbester Zug")
+    log(f"  {eid} ({plan}, {workers} Prozesse): {len(todo)} Partien neu")
     t0, done0 = time.time(), len(results)
 
     def current(st) -> list[dict]:
-        pos = [dict(p) for p in st["cache"]["positions"]] if st["cache"] else \
-            [st["base"][i] for i in range(len(st["g"]["ucis"]) + 1)]
+        pos = [st["base"][i] for i in range(len(st["g"]["ucis"]) + 1)]
         for i, p in st["deep"].items():
             pos[i] = p
         return pos
@@ -421,21 +378,16 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
     def finish(gid):
         st = todo.pop(gid)
         pos = current(st)
-        for i, p in enumerate(pos):
-            p.pop("alt", None)
-            if i in st["alt"]:
-                p["alt"] = st["alt"][i]
         results[gid] = pos
         (cache_dir / f"{gid}.json").write_text(json.dumps(
-            {"depth": depth, "shallow_depth": st["cache"].get("shallow_depth", depth) if st["cache"] else shallow,
-             "alt_depth": alt_depth, "alt_scope": "profil", "engine": eid, "positions": pos}), encoding="utf-8")
+            {"depth": depth, "shallow_depth": shallow, "engine": eid, "positions": pos}), encoding="utf-8")
         new = len(results) - done0
         el = time.time() - t0
         rest = el / new * (len(games) - len(results)) if new else 0
         log(f"    {len(results)}/{len(games)} fertig ({el:.0f} s, Rest ~{rest:.0f} s)")
 
     slot_dir = config.CACHE_DIR / "engine_slots"
-    # Reihenfolge: angefangene Partien zuerst (deep/alt), sonst Partie fuer Partie -> Partien werden laufend fertig
+    # Reihenfolge: angefangene Partien zuerst (deep), sonst Partie fuer Partie -> Partien werden laufend fertig
     jobq, doneq = queue.PriorityQueue(), queue.Queue()
     order = {gid: k for k, gid in enumerate(todo)}
     seq = itertools.count()
@@ -466,21 +418,17 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
         """Naechste Stufe einer Partie, sobald die laufende keine offenen Auftraege mehr hat."""
         while gid in todo and todo[gid]["left"] == 0:
             st = todo[gid]
-            g, n = st["g"], len(st["g"]["ucis"]) + 1
+            n = len(st["g"]["ucis"]) + 1
             if st["stage"] == "start":
                 st["stage"] = "base"
-                if st["cache"] is None:
-                    stage(gid, "base", list(range(n)), shallow if depth > shallow else depth, 1)
+                stage(gid, "base", list(range(n)), shallow if depth > shallow else depth, 1)
             elif st["stage"] == "base":
                 st["stage"] = "deep"
-                if st["cache"] is None and depth > shallow:
+                if depth > shallow:
                     # warm im Vorab-Auftrag gerechnet sind schon alle Paare innerhalb eines Abschnitts; hier bleiben
                     # Paare ueber eine Abschnittsgrenze und Stellungen aus dem Stellungs-Cache
                     stage(gid, "deep", [i for i in suspects([st["base"][i] for i in range(n)]) if i not in st["deep"]],
                           depth, 1)
-            elif st["stage"] == "deep":
-                st["stage"] = "alt"
-                stage(gid, "alt", alt_positions(g, current(st), alt_all), alt_depth, 2)
             else:
                 finish(gid)
 

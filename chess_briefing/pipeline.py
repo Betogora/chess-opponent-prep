@@ -130,9 +130,9 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
 
     dossier = build(ident, games, ann, team, hist, tr, srclog, engine.engine_label(), depth)
     dossier["profile"] = PR.build(ident, games, ann, pos, team_rows)
-    t = dossier["profile"]["type"]
-    log(f"-- Profil: {t['name']}{' (unsicher)' if t['unsure'] else ''}"
-        + ("" if dossier["profile"]["calibrated"] else " – ohne Vergleichskurven (python briefing.py calibrate)"))
+    dna_h = (dossier["profile"].get("dna") or {}).get("headline")
+    if dna_h:
+        log(f"-- Schach-DNA: {dna_h}")
     online_viewer = {}
     if use_online:
         # auch ohne Turnierpartien: Kandidaten ueber Verein, Namen und accounts.json; nur der Fingerabdruck entfaellt
@@ -162,6 +162,9 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
         else:
             log("   kein Account mit Konfidenz >= 50 %")
         dossier["online"] = onl
+    # Falls < 5 OTB-Partien, aber Online-Account mit analysierten Partien -> Online-ChessDNA als Profil-Fallback
+    if len(games) < 5 and (dossier.get("online") or {}).get("dna_online"):
+        dossier["profile"]["dna_online"] = dossier["online"]["dna_online"]
     # Viewer-Daten (Zuege + Bewertungen) getrennt, damit dossier.json lesbar bleibt
     viewer = {g["id"]: metrics.viewer_moves(g, ann[g["id"]]) for g in games}
     viewer.update(online_viewer)
@@ -170,8 +173,9 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
     me = PR.load_me(rdir)
     PR.me_snapshot(rdir, me)
     write_brief(dossier, rdir / P.AGENT_BRIEF, PR.corridor(dossier, me) if me else None)
-    log(f"-- fertig: {rdir / 'dossier.json'}  ({len(dossier['facts'])} Facts)")
-    log(f"   Naechster Schritt: {P.MATCHPLAN} schreiben (siehe {P.AGENT_BRIEF}), dann `python briefing.py validate {ident.slug}`")
+    from .render.html import render_player
+    html = render_player(rdir)
+    log(f"-- Report fertig: {html}")
     return 0
 
 
@@ -204,7 +208,7 @@ def prepare_many(inputs: list[str], **kw) -> int:
 
 
 def reprofile(slug: str) -> int:
-    """Nur das Spielerprofil neu rechnen (z. B. nach `calibrate`): Partien, Engine-Cache, Mannschaftsergebnisse und
+    """Nur das Spielerprofil neu rechnen (aus dem Cache): Partien, Engine-Cache, Mannschaftsergebnisse und
     Elo-Verlauf aus dem Gegnerordner, keine Quellen, keine Online-Suche."""
     import dataclasses
     from .identify import Identity
@@ -229,8 +233,10 @@ def reprofile(slug: str) -> int:
     me = PR.load_me(rdir)
     PR.me_snapshot(rdir, me)
     write_brief(d, rdir / P.AGENT_BRIEF, PR.corridor(d, me) if me else None)
-    t = d["profile"]["type"]
-    log(f"   {slug}: {t['name']}{' (unsicher)' if t['unsure'] else ''} – {P.AGENT_BRIEF} aktualisiert")
+    from .render.html import render_player
+    html = render_player(rdir)
+    dna_h = (d["profile"].get("dna") or {}).get("headline") or "Schach-DNA aktualisiert"
+    log(f"   {slug}: {dna_h} -> {html}")
     return 0
 
 
