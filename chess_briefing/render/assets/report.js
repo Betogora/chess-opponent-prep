@@ -117,6 +117,12 @@
         });
         if (group === "tree") renderTree(btn.dataset.value, "");
         if (group === "src") { treeState.src = btn.dataset.value; renderTree(treeState.color, ""); }
+        if (group === "dna") {
+          var pageEl = document.querySelector(".cb-page");
+          if (pageEl) pageEl.dataset.dnaView = btn.dataset.value;
+          var prof = document.getElementById("profil");
+          if (prof) prof.dataset.dnaView = btn.dataset.value;
+        }
       });
     });
   });
@@ -185,9 +191,14 @@
       b.className = "cb-move";
       var mvNo = Math.floor(ply / 2) + 1, label = (ply % 2 === 0 ? mvNo + "." : mvNo + "…") + c.san;
       var pct = Math.round(100 * c.n / nd.n);
+      var evTxt = "–";
+      if (k.eval != null) {
+        evTxt = (k.eval > 0 ? "+" : k.eval < 0 ? "−" : "") + Math.abs(k.eval / 100).toFixed(2).replace(".", ",");
+      }
       b.innerHTML = '<span><b>' + label + '</b></span>' +
         '<span class="tb-bar"><i style="--w:' + pct + '%;--c:' + (color === "white" ? "var(--c-white)" : "var(--c-black)") + '"></i></span>' +
-        '<span class="num">' + c.n + '×</span><span class="num">' + (k.score_pct != null ? k.score_pct + " %" : "–") + '</span>';
+        '<span class="num">' + c.n + '×</span><span class="num">' + (k.score_pct != null ? k.score_pct + " %" : "–") + '</span>' +
+        '<span class="num cb-move__ev">' + evTxt + '</span>';
       b.title = (k.name || "") + (k.eval != null ? " · Engine " + (k.eval / 100).toFixed(2) : "");
       b.onclick = function () { renderTree(color, c.path); };
       list.appendChild(b);
@@ -284,13 +295,25 @@
     return ply < moves.length ? moves[ply].fen : (D.final_fen[V.id] || moves[moves.length - 1].fen);
   }
   var LVL = { inaccuracy: "Ungenauigkeit", mistake: "Fehler", blunder: "Patzer" };
+  function errorPlies(moves) {
+    var out = [], i;
+    if (!moves) return out;
+    for (i = 0; i < moves.length; i++) if (moves[i].own && (moves[i].lvl === "mistake" || moves[i].lvl === "blunder")) out.push(i + 1);
+    if (!out.length) {
+      for (i = 0; i < moves.length; i++) if (moves[i].own && moves[i].lvl === "inaccuracy") out.push(i + 1);
+    }
+    if (!out.length) {
+      for (i = 0; i < moves.length; i++) if (moves[i].lvl) out.push(i + 1);
+    }
+    return out;
+  }
   function showPly(ply) {
     var g = gameById(V.id), moves = D.viewer[V.id];
     V.ply = Math.max(0, Math.min(moves.length, ply));
     var m = V.ply > 0 ? moves[V.ply - 1] : null;
     drawBoard(viewer.querySelector(".cb-board"), fenAfter(moves, V.ply), {
       flip: !g.is_white, highlight: m ? [m.uci.slice(0, 2), m.uci.slice(2, 4)] : [],
-      arrows: m && m.lvl && m.lvl !== "inaccuracy" && m.best_uci ? [uciArrow(m.best_uci, C_BEST)] : [],
+      arrows: m && m.lvl && m.best_uci ? [uciArrow(m.best_uci, C_BEST)] : [],
       marker: m && m.lvl ? { sq: m.uci.slice(2, 4), lvl: m.lvl } : null
     });
     viewer.querySelectorAll(".mv").forEach(function (x) { x.classList.toggle("cur", +x.dataset.ply === V.ply); });
@@ -330,6 +353,12 @@
     });
     ml.innerHTML = html;
     ml.querySelectorAll(".mv").forEach(function (x) { x.onclick = function () { showPly(+x.dataset.ply); }; });
+    var errBtn = viewer.querySelector("[data-v=err]");
+    if (errBtn) {
+      var errs = errorPlies(moves);
+      errBtn.disabled = !errs.length;
+      errBtn.title = errs.length ? (errs.length + " markierte Stelle(n) – klicken zum Durchspringen") : "Keine markierten Fehler in dieser Partie";
+    }
     // Erwartungswert-Verlauf aus Sicht des Gegners
     var gh = viewer.querySelector(".cb-graph"), W = 600, H = 88, n = moves.length || 1;
     if (!moves.length || moves[0].exp == null) {
@@ -401,7 +430,12 @@
     viewer.querySelector("[data-v=last]").onclick = function () { showPly(1e9); };
     viewer.querySelector("[data-v=err]").onclick = function () {
       var moves = D.viewer[V.id];
-      for (var i = V.ply; i < moves.length; i++) if (moves[i].own && (moves[i].lvl === "mistake" || moves[i].lvl === "blunder")) { showPly(i + 1); return; }
+      var errs = errorPlies(moves);
+      if (!errs.length) return;
+      for (var i = 0; i < errs.length; i++) {
+        if (errs[i] > V.ply) { showPly(errs[i]); return; }
+      }
+      showPly(errs[0]);
     };
     document.addEventListener("keydown", function (e) {
       if (/input|textarea|select/i.test(e.target.tagName)) return;

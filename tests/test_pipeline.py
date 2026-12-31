@@ -502,7 +502,7 @@ class LichessAnalysis(unittest.TestCase):
 
     def test_time_trouble_threshold_is_relative(self):
         from chess_briefing.metrics import trouble_threshold
-        self.assertEqual(trouble_threshold({"clocks": [5400.0], "increment_s": 30}), 300)    # 90+30 -> 5 min
+        self.assertEqual(trouble_threshold({"clocks": [5400.0], "increment_s": 30}), 543.0)  # 90+30 -> immer 10 % ohne Cap
         self.assertEqual(trouble_threshold({"clocks": [600.0], "increment_s": 5}), 60.5)     # 10+5 -> 10 %
 
 
@@ -516,57 +516,37 @@ class Remap(unittest.TestCase):
 
 
 class Profile(unittest.TestCase):
-    FIT = {"a": math.log(0.06), "b": -0.12}    # 6 Fehler je 100 Zuege bei Elo 2000, je 100 Elo ~11 % weniger
+    def test_profile_build_emits_dna_and_p_facts(self):
+        from chess_briefing import metrics, profile as PR
+        g = G.parse_pgn(FIX.read_text(encoding="utf-8"), morphy())[0]
+        g["id"] = "g1"
+        pos = [{"cp": 0, "mate": None, "wdl": [250, 500, 250], "best": None, "best_san": None, "pv": [], "depth": 12}
+               for _ in range(len(g["ucis"]) + 1)]
+        ann = {g["id"]: metrics.annotate_game(g, pos)}
+        prof = PR.build(morphy(), [g], ann, {g["id"]: pos})
+        self.assertIn("dna", prof)
+        self.assertFalse(prof["dna"]["overall"]["empty"])
+        self.assertTrue(prof["facts"])
+        self.assertTrue(all(f["id"].startswith("P") for f in prof["facts"]))
+        self.assertEqual(prof["facts"][0]["scope"], "all")
 
-    def test_only_move_positions_are_sharp(self):
+    def test_corridor_uses_dna_skills_and_me_preferences(self):
         from chess_briefing import profile as PR
-        m = {"phase": "Mittelspiel", "move_no": 20, "white": True, "best_san": "Nf3"}
-        sharp = {"alt": {"wdl": [500, 400, 100], "wdl2": [200, 500, 300]}}     # 0,70 gegen 0,45
-        quiet = {"alt": {"wdl": [500, 400, 100], "wdl2": [480, 420, 100]}}     # 0,70 gegen 0,69
-        self.assertEqual(PR.move_class(m, sharp), "scharf")
-        self.assertEqual(PR.move_class(m, quiet), "ruhig")
-        self.assertEqual(PR.move_class(dict(m, white=False), sharp), "ruhig")  # fuer Schwarz ist Zug 2 besser
-        self.assertEqual(PR.move_class(dict(m, phase="Endspiel"), sharp), "endspiel")
-        self.assertIsNone(PR.move_class(m, {"alt": {"wdl": [1, 0, 0], "wdl2": None}}))   # nur ein legaler Zug
-
-    def test_teil_elo_is_pulled_to_own_rating_with_few_moves(self):
-        from chess_briefing import profile as PR
-        few = PR.teil_elo(self.FIT, 20, 4, 1900)          # 20 % Fehler, aber nur 20 Zuege
-        many = PR.teil_elo(self.FIT, 600, 120, 1900)      # gleiche Quote, viele Zuege
-        self.assertTrue(few["open"])
-        self.assertLess(many["elo"], few["elo"])          # viele Zuege -> naeher an der schlechten Quote
-        self.assertLess(abs(few["elo"] - 1900), abs(many["elo"] - 1900))
-        self.assertIsNone(PR.teil_elo(None, 100, 5, 1900)["elo"])
-
-    def test_teil_elo_uses_rating_at_game_time(self):
-        # heute 1900, die Partien stammen aus seiner 1700er-Zeit und zeigen genau 1700er-Fehler:
-        # gemessen an der damaligen Wertung spielt er normal -> Teil-Elo = heutige Elo, nicht 1700
-        from chess_briefing import profile as PR
-        n = 500
-        x = round(n * PR.rate_at(self.FIT, 1700))
-        now = PR.teil_elo(self.FIT, n, x, 1900)                                   # ohne Zeitbezug: zu niedrig
-        dated = PR.teil_elo(self.FIT, n, x, 1900, x0=n * PR.rate_at(self.FIT, 1700))
-        self.assertLess(now["elo"], 1850)
-        self.assertLess(abs(dated["elo"] - 1900), 15)
-
-    def test_fit_needs_falling_error_rate(self):
-        from chess_briefing import profile as PR
-        rows = [{"elo": 1500 + 200 * k, "n": 400, "x": 40 - 6 * k} for k in range(5)]
-        self.assertLess(PR._fit(rows)["b"], 0)
-        self.assertIsNone(PR._fit([dict(r, x=10 + 6 * k) for k, r in enumerate(rows)]))
-
-    def test_corridor_steers_to_smaller_gap_and_shifts_at_most_one_step_each(self):
-        from chess_briefing import profile as PR
-        te = {"scharf": {"elo": 2200, "open": False}, "ruhig": {"elo": 2000, "open": False},
-              "endspiel": {"elo": 2100, "open": False}}
-        d = {"profile": {"elo": 2100, "teil": te, "axes": {}}, "trees": {}}
+        d = {
+            "profile": {
+                "elo": 2100,
+                "dna": {"overall": {"skills": {"tactics": 38.0, "positional": 68.0, "endgame": 35.0,
+                                               "conversion": 55.0, "resilience": 50.0}, "axes": {}}},
+            },
+            "trees": {},
+        }
         me = {"rating": {"value": 1900, "system": "Elo"}}
-        self.assertEqual(PR.corridor(d, me)["target"], 1)             # Abstand ruhig 100 kleiner als scharf 300
-        self.assertEqual(PR.corridor(d, dict(me, goal="sieg"))["target"], 2)   # schwaecher + Sieg noetig: +1
-        self.assertEqual(PR.corridor(d, dict(me, goal="sieg", style=5))["target"], 3)
+        self.assertEqual(PR.corridor(d, me)["target"], 5)  # pos - tac = +30 -> scharf
+        self.assertEqual(PR.corridor(d, dict(me, goal="remis_ok"))["target"], 4)  # -1
+        self.assertEqual(PR.corridor(d, dict(me, goal="remis_ok", style=2))["target"], 3)  # -1
         c = PR.corridor(d, dict(me, weaknesses=["Taktik"]))
-        self.assertEqual(c["my_teil"]["scharf"], 1900 - config.ME_ADJUST)
         self.assertTrue(all(f["id"].startswith("M") for f in c["facts"]))
+        self.assertTrue(any("Endspiel-Technik" in h for h in c["hints"]))
 
     def test_me_evidence_limited_in_plan(self):
         b = _briefing()

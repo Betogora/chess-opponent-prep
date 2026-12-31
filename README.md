@@ -1,26 +1,22 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.svg">
-  <img src="docs/assets/header-light.svg" alt="chess-opponent-prep – Gegnervorbereitung für Schach in vier Skills" width="100%">
-</picture>
+# Schach-DNA (Prep)
 
-<p align="center"><sub>Python 3.12+ · Stockfish · Windows, macOS, Linux · offline · Apache-2.0</sub></p>
+Python 3.12+ · Stockfish · Windows, macOS, Linux · offline · Apache-2.0
 
 Aus FIDE-ID, Name oder ChessBase-Link wird eine **offline lauffähige HTML-Seite** zur Vorbereitung auf einen Gegner –
-oder auf eine ganze Mannschaft. Alles Rechnen macht `briefing.py` (Stockfish, Kennzahlen, Belege); ein KI-Agent
-schreibt höchstens den Matchplan, und jede Zahl darin ist mit einem Beleg verknüpft.
+oder auf eine ganze Mannschaft. Kernstück ist die **Schach-DNA (Prep)** (6 entkoppelte Kompetenz-Scores von `10–90`,
+getrennt für Weiß und Schwarz, auf Basis von **Partiesegmenten angelehnt an Lichess**). Alles Rechnen macht `briefing.py`
+(Stockfish, Kennzahlen, Belege); ein KI-Agent schreibt höchstens den kompakten 3-Punkte-Matchplan je Farbe, und jede
+Zahl darin ist mit einem Beleg verknüpft.
+
+Methodenreferenz (1 Seite DIN A4): [docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf](docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf).
 
 ## Die vier Skills
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/skills-dark.svg">
-  <img src="docs/assets/skills-light.svg" alt="scout-fast, briefing-medium, research-deep, team-prep" width="100%">
-</picture>
 
 | Skill | Wann | Dauer* | Ergebnis |
 |---|---|---|---|
 | [**scout-fast**](skills/chess-opponent-scout-fast/SKILL.md) | kurz vor der Runde | < 1 min | Steckbrief: alle Partien beider Farben, Repertoire mit Score je Linie, Form, Partien-Viewer – ohne Engine |
-| [**briefing-medium**](skills/chess-opponent-briefing-medium/SKILL.md) | Vorbereitung auf eine Partie | 2–5 min | Engine für die 20 jüngsten Partien (eine Farbe oder je 10 bei beiden), Spielerprofil, kurzer Matchplan |
-| [**research-deep**](skills/chess-opponent-research-deep/SKILL.md) | gründliche Recherche | 15–30 min | alle Quellen und Partien, Online-Accounts (mit Konfidenz), Profil, Matchplan für beide Farben |
+| [**briefing-medium**](skills/chess-opponent-briefing-medium/SKILL.md) | Vorbereitung auf eine Partie | 2–5 min | Engine für die 20 jüngsten Partien (eine Farbe oder je 10 bei beiden), Schach-DNA (Prep), kurzer 3-Punkte-Matchplan |
+| [**research-deep**](skills/chess-opponent-research-deep/SKILL.md) | gründliche Recherche | 15–30 min | alle Quellen und Partien, Online-Accounts (mit Konfidenz), Schach-DNA (Prep), 3-Punkte-Matchplan für beide Farben |
 | [**team-prep**](skills/chess-opponent-team-prep/SKILL.md) | ganze Mannschaft | Stufe × Spieler | liest die Aufstellung, ruft je Spieler eine der drei Stufen auf, eine Seite mit Spielerauswahl |
 
 <sub>* gemessen bei Erstkontakt mit leerem Cache, einschließlich Laden der ChessBase-Partien (8 Kerne).</sub>
@@ -70,9 +66,9 @@ output/
 └── teams/<team>/     team_<team>_<stufe>.html
 ```
 
-Jede Seite ist eine einzelne HTML-Datei (hell/dunkel, mobil): Eröffnungsbaum zum Durchklicken, Partien-Viewer,
-Schlüsselstellungen, Fehlerbild je Phase, Bedenkzeit, Spielerprofil. `output/`, `cache/` und `.env` bleiben lokal
-und gehören nicht ins Repository.
+Jede Seite ist eine einzelne HTML-Datei (hell/dunkel, mobil): Schach-DNA-Spinnennetz (Weiß vs. Schwarz, ungeschattiert),
+kompakter 3-Punkte-Matchplan, Eröffnungsbaum zum Durchklicken, Partien-Viewer sowie Spielphasen & Fehlerbild
+(**Partiesegmente angelehnt an Lichess**). `output/`, `cache/` und `.env` bleiben lokal und gehören nicht ins Repository.
 
 ## Aufbau
 
@@ -91,6 +87,4 @@ Datenquellen und Grenzen: [data-sources.md](skills/chess-opponent-research-deep/
 
 Apache-2.0 ([LICENSE](LICENSE)). Aufbauend auf Struktur und Kennzahlen von chessimprovement/opponent-prep, neu
 implementiert. Stockfish (GPL) lädt `setup` vom offiziellen Release; Figuren von Colin M. L. Burnett (GPL/CC BY-SA)
-über python-chess; Eröffnungsnamen von lichess-org/chess-openings (CC0). Die README-Grafiken betten Teile der Schrift
-[Manrope](https://github.com/sharanda/manrope) ein (© 2019 The Manrope Project Authors,
-[SIL Open Font License 1.1](https://openfontlicense.org)); erzeugt mit `docs/assets/make_readme_art.py`.
+über python-chess; Eröffnungsnamen von lichess-org/chess-openings (CC0).

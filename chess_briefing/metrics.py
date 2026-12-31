@@ -48,17 +48,63 @@ def _backrank_sparse(board: chess.Board) -> bool:
             or chess.popcount(board.occupied_co[chess.BLACK] & chess.BB_RANK_8) < 4)
 
 
+def _lichess_mixedness_score(y: int, white_cnt: int, black_cnt: int) -> int:
+    """Exakte 2x2-Feld-Gewichtung nach Lichess Divider.scala (y in 1..7)."""
+    if white_cnt == 0 and black_cnt == 0:
+        return 0
+    if white_cnt == 0:
+        if y == 1:
+            return 0
+        if y == 2:
+            return 1 + (black_cnt - 1) if black_cnt > 0 else 0
+        if y == 3:
+            return 3 + (black_cnt - 1) * 2 if black_cnt > 0 else 0
+        if y == 4:
+            return 4 + (black_cnt - 1) * 3 if black_cnt > 0 else 0
+        return 0
+    if black_cnt == 0:
+        if y == 7:
+            return 0
+        if y == 6:
+            return 1 + (white_cnt - 1) if white_cnt > 0 else 0
+        if y == 5:
+            return 3 + (white_cnt - 1) * 2 if white_cnt > 0 else 0
+        if y == 4:
+            return 4 + (white_cnt - 1) * 3 if white_cnt > 0 else 0
+        return 0
+    return (white_cnt + black_cnt) * 4
+
+
+def _mixedness(board: chess.Board) -> int:
+    """Berechnet die 2x2-Durchmischung nach Lichess Divider.scala (Mittelspiel ab > 150)."""
+    total = 0
+    w_occ = board.occupied_co[chess.WHITE]
+    b_occ = board.occupied_co[chess.BLACK]
+    for r in range(7):
+        y = r + 1
+        r0 = r * 8
+        for f in range(7):
+            mask = (3 << (r0 + f)) | (3 << (r0 + 8 + f))
+            w_cnt = chess.popcount(w_occ & mask)
+            b_cnt = chess.popcount(b_occ & mask)
+            total += _lichess_mixedness_score(y, w_cnt, b_cnt)
+    return total
+
+
 def phases_for(ucis: list[str]) -> list[str]:
-    """Phase je Zug (Stellung VOR dem Zug). Eroeffnung endet spaetestens nach Zug 15 oder
-    sobald Figuren getauscht/entwickelt sind; Endspiel ab <= 6 Figuren (ohne Bauern/Koenige)."""
+    """Phase je Zug (Stellung VOR dem Zug) nach Lichess Divider.scala:
+    Mittelspiel ab Halbzug 8 bei <= 10 Leicht-/Schwerfiguren, ausgeduennter Grundreihe,
+    2x2-Durchmischung > 150 oder spaetestens nach Zug 15; Endspiel ab <= 6 Figuren."""
     b = chess.Board()
     out, phase = [], 0
     for u in ucis:
         pcs = _pieces(b)
         if phase < 2 and pcs <= config.PHASE_END_PIECES:
             phase = 2
-        elif phase == 0 and (pcs <= config.PHASE_MIDDLE_PIECES or _backrank_sparse(b)
-                             or b.fullmove_number > config.PHASE_OPENING_MAX_MOVE):
+        elif phase == 0 and (
+            (b.ply() >= 8 and (pcs <= config.PHASE_MIDDLE_PIECES or _backrank_sparse(b) or _mixedness(b) > 150))
+            or b.fullmove_number > config.PHASE_OPENING_MAX_MOVE
+        ):
             phase = 1
         out.append(PHASES[phase])
         b.push(chess.Move.from_uci(u))
@@ -293,10 +339,10 @@ def color_stats(games: list[dict], ann: dict[str, dict], white: bool) -> dict:
 
 
 def trouble_threshold(g: dict) -> float:
-    """Zeitnot-Schwelle in Sekunden: 5 min, bei kurzen Bedenkzeiten 10 % der Grundzeit."""
+    """Zeitnot-Schwelle in Sekunden: immer relativ 10 % der Grundzeit (Fallback TIME_TROUBLE_SEC ohne Uhr-Startwert)."""
     c = g.get("clocks") or []
     base = (c[0] + (g.get("increment_s") or 0)) if c and c[0] else None
-    return min(config.TIME_TROUBLE_SEC, config.TIME_TROUBLE_SHARE * base) if base else config.TIME_TROUBLE_SEC
+    return (config.TIME_TROUBLE_SHARE * base) if base else config.TIME_TROUBLE_SEC
 
 
 def time_stats(games: list[dict], ann: dict[str, dict]) -> dict:

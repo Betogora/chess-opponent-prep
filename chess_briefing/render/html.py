@@ -10,14 +10,12 @@ import chess
 import chess.svg
 
 from .. import config, paths as P
+from ..chess_dna import ARCHETYPES
 from ..util import read_json
-from . import charts
 
 A = config.ASSETS_DIR
 COL = {"white": "Weiß", "black": "Schwarz"}
 PLAT = {"lichess": "Lichess", "chesscom": "Chess.com"}
-PH_COLOR = {"Eröffnung": "var(--swim)", "Mittelspiel": "var(--bike)", "Abwicklung": "var(--run)", "Endspiel": "var(--run)",
-            "Zeit": "var(--strength)", "Praxis": "var(--strength)", "Psychologie": "var(--strength)"}
 
 ICON = {
     "target": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
@@ -69,22 +67,6 @@ def ev_buttons(ids) -> str:
     if not ids:
         return ""
     return '<div class="cb-ev">' + "".join(f'<button type="button" data-f="{e(i)}">{e(i)}</button>' for i in ids) + "</div>"
-
-
-def line_to_fen(line: str) -> tuple[str, str | None]:
-    b = chess.Board()
-    last = None
-    for tok in line.replace("…", " ").split():
-        tok = tok.split(".")[-1] if "." in tok else tok
-        if not tok or tok in ("...",):
-            continue
-        try:
-            mv = b.parse_san(tok)
-        except ValueError:
-            break
-        b.push(mv)
-        last = mv.uci()
-    return b.fen(), last
 
 
 def wdl_bar(w, d, l) -> str:
@@ -200,7 +182,6 @@ def head(d, b) -> str:
     cb = f'<a href="{e(idt["chessbase_url"])}">ChessBase</a>' if idt.get("chessbase_url") else ""
     stand = dt.date.fromisoformat(d["generated"][:10]).strftime("%d.%m.%Y")
     basis = " · ".join(x for x in [f"{data['games']} Partien", e(years), f"Stand {stand}", fide, cb, _profile_link(d)] if x)
-    headline = f'<p class="cb-headline">{e(b["headline"])}</p>' if b and b.get("headline") else ""
     onl = d.get("online") or {}
     panel = ""
     if onl.get("active"):
@@ -222,7 +203,6 @@ def head(d, b) -> str:
     <h1>{e(idt['display'])}</h1>
     <div class="cb-ratings">{''.join(ratings)}</div>
   </div>
-  {headline}
   <div class="cb-chips">{''.join(chips)}</div>
   {panel}
   <div class="cb-sources">{basis}</div>
@@ -236,148 +216,309 @@ def nav(items) -> str:
         f'<a href="#{i}">{e(t)}</a>' for i, t in items) + f"</div>{toggle}</div></nav>")
 
 
-def keys_section(b) -> str:
-    if not b or not b.get("summary"):
+def _dna_radar(dna: dict) -> str:
+    """Schach-DNA 6-Achsen-Spinnennetz (Weiss vs. Schwarz): ungeschattiert, ohne Legende, Ring 50 gestrichelt."""
+    import math as _m
+    meta = dna["meta"]["skill_meta"]
+    w_sub, b_sub = dna["white"], dna["black"]
+    has_w, has_b = not w_sub.get("empty"), not b_sub.get("empty")
+    W, H, cx, cy, r = 380, 320, 190, 160, 88
+    n = len(meta)
+    angles = [-_m.pi / 2 + i * 2 * _m.pi / n for i in range(n)]
+
+    def pt(ang, val):
+        return cx + _m.cos(ang) * r * (val / 100.0), cy + _m.sin(ang) * r * (val / 100.0)
+
+    svg = [
+        f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Schach-DNA Spinnennetz Weiß gegen Schwarz">',
+    ]
+    for lvl in (25, 50, 75, 100):
+        cls = "dna-ring dna-ring--ref" if lvl == 50 else "dna-ring"
+        svg.append(f'<circle class="{cls}" cx="{cx}" cy="{cy}" r="{r * lvl / 100.0:.1f}"/>')
+    for a in angles:
+        x2, y2 = pt(a, 100)
+        svg.append(f'<line class="dna-spoke" x1="{cx}" y1="{cy}" x2="{x2:.1f}" y2="{y2:.1f}"/>')
+    for sub, has, key in ((w_sub, has_w, "w"), (b_sub, has_b, "b")):
+        if not has:
+            continue
+        pts_str = " ".join(f"{x:.1f},{y:.1f}" for x, y in (pt(angles[i], sub["skills"][m["key"]]) for i, m in enumerate(meta)))
+        svg.append(f'<polygon class="dna-poly dna-poly--{key}" points="{pts_str}"/>')
+        for i, m in enumerate(meta):
+            x, y = pt(angles[i], sub["skills"][m["key"]])
+            svg.append(f'<circle class="dna-dot dna-dot--{key}" cx="{x:.1f}" cy="{y:.1f}" r="3.6"/>')
+    for i, m in enumerate(meta):
+        ang = angles[i]
+        lx, ly = pt(ang, 126)
+        cos_a = _m.cos(ang)
+        anchor = "middle" if abs(cos_a) < 0.25 else ("start" if cos_a > 0 else "end")
+        lines = m["lines"]
+        y0 = ly - (7 if len(lines) == 2 else 1)
+        tsp = "".join(f'<tspan x="{lx:.1f}" dy="{0 if j == 0 else 13}">{e(ln)}</tspan>' for j, ln in enumerate(lines))
+        vals = []
+        if has_w:
+            wv = round(w_sub["skills"][m["key"]])
+            vals.append(f'<tspan class="dna-val dna-val--w" x="{lx:.1f}" dy="14">{wv}</tspan>')
+        if has_w and has_b:
+            vals.append('<tspan class="dna-sep"> / </tspan>')
+        if has_b:
+            bv = round(b_sub["skills"][m["key"]])
+            pre = "" if has_w else f' x="{lx:.1f}" dy="14"'
+            vals.append(f'<tspan class="dna-val dna-val--b"{pre}>{bv}</tspan>')
+        svg.append(f'<text class="dna-lbl" x="{lx:.1f}" y="{y0:.1f}" text-anchor="{anchor}">{tsp}{"".join(vals)}</text>')
+    svg.append("</svg>")
+    return f'<figure class="cb-dna-radar">{"".join(svg)}</figure>'
+
+
+def _dna_color_card(sub: dict, col: str) -> str:
+    label = "Er hat Weiß" if col == "white" else "Er hat Schwarz"
+    short = "w" if col == "white" else "b"
+    if sub.get("empty"):
+        return (f'<article class="cb-dna-card cb-dna-card--{short}" data-dna-card="{col}">'
+                f'<div class="cb-dna-card__head"><span class="cb-dna-card__title">'
+                f'<span class="cb-colorpip cb-colorpip--{short}"></span>{label}</span>'
+                f'<span class="tb-badge tb-badge--secondary">keine Partien</span></div></article>')
+    arch = sub["archetype"]
+    conf = sub["confidence"]
+    badges = f'<span class="tb-badge {e(conf["badge"])}">{e(conf["level"])}</span>'
+    if not sub.get("has_clock"):
+        badges += '<span class="tb-badge tb-badge--secondary">ohne Uhrdaten</span>'
+    tags = "".join(f'<span class="tb-badge tb-badge--secondary">{e(t)}</span>' for t in sub.get("style_tags") or [])
+    tags_html = f'<div class="cb-dna-tags">{tags}</div>' if tags else ""
+    opp_elo = e(sub["avg_opp_elo"]) if sub.get("avg_opp_elo") else "–"
+    perf = e(sub["performance"]) if sub.get("performance") else "–"
+    return (
+        f'<article class="cb-dna-card cb-dna-card--{short}" data-dna-card="{col}">'
+        f'<div class="cb-dna-card__head">'
+        f'<span class="cb-dna-card__title"><span class="cb-colorpip cb-colorpip--{short}"></span>{label}'
+        f' <span class="tb-meta">· {sub["n_analysed"]} Partien</span></span>'
+        f'<span class="cb-dna-card__badges">{badges}</span></div>'
+        f'<div class="cb-dna-card__arch"><strong>{e(arch["primary_name"])} ({arch["primary_pct"]:.0f} %)</strong>'
+        f'<span>Tendenz: {e(arch["secondary_short"])} ({arch["secondary_pct"]:.0f} %)</span></div>'
+        f'{tags_html}'
+        f'{wdl_bar(sub["w"], sub["d"], sub["l"])}'
+        f'<div class="cb-dna-mini"><span>Score <b>{pct(sub["score_pct"])}</b></span>'
+        f'<span>Ø Elo Gegner <b>{opp_elo}</b></span><span>Performance <b>{perf}</b></span></div>'
+        f'</article>'
+    )
+
+
+def _fmt_factor(v) -> str:
+    if v is None:
+        return "–"
+    return f"{v:.1f}".replace(".", ",") + "-mal vs. Eröffnung"
+
+
+def _get_dna(d: dict) -> tuple[dict | None, bool]:
+    prof = d.get("profile") or {}
+    dna = prof.get("dna")
+    using_online = False
+    if (not dna or dna.get("overall", {}).get("empty")) and prof.get("dna_online"):
+        dna = prof["dna_online"]
+        using_online = True
+    if not dna or dna.get("overall", {}).get("empty"):
+        return None, False
+    return dna, using_online
+
+
+def phases_numbers_section(d: dict) -> str:
+    """Spielphasen & Fehlerbild als eigene Sektion am Ende, beide Kacheln untereinander gestapelt."""
+    dna, using_online = _get_dna(d)
+    if not dna:
         return ""
-    cards = "".join(
-        f'<article class="cb-key"><span class="cb-key__n">{i}</span><h3>{e(s["title"])}</h3><p>{e(s["text"])}</p>{ev_buttons(s.get("evidence"))}</article>'
-        for i, s in enumerate(b["summary"], 1))
-    return section("kern", "Auf einen Blick", f'<div class="cb-keys">{cards}</div>')
+    ov, w_sub, b_sub = dna["overall"], dna["white"], dna["black"]
+    ov_pn = ov.get("phase_numbers") or {}
+    seg_note = ""
+    if ov_pn.get("avg_mid_move") is not None or ov_pn.get("avg_end_move") is not None:
+        parts = []
+        if ov_pn.get("avg_mid_move") is not None:
+            parts.append(f"Mittelspiel ab Ø Zug {num(ov_pn['avg_mid_move'], 1)}")
+        if ov_pn.get("avg_end_move") is not None:
+            parts.append(f"Endspiel ab Ø Zug {num(ov_pn['avg_end_move'], 1)} ({ov_pn.get('endgame_reach_pct', 0)} % der Partien)")
+        seg_note = f'<span class="tb-meta">{" | ".join(parts)}</span>'
+
+    def cell(sub, fn, cls=""):
+        val = "–" if sub.get("empty") else fn(sub)
+        return f'<td class="num {cls}">{val}</td>'
+
+    def phase_row(ph: str) -> str:
+        def fmt(sub):
+            p = sub["phase_numbers"]["phases"][ph]
+            if not p["moves"]:
+                return "–"
+            e100 = "–" if p["errors_per_100"] is None else f"{p['errors_per_100']:.0f}"
+            return f"ACPL {p['acpl']} | Genauigkeit {pct(p['accuracy'], 1)} | {e100} Fehler/100 Züge"
+
+        return f'<tr><td>{e(ph)}</td>{cell(w_sub, fmt, "is-col-w")}{cell(b_sub, fmt, "is-col-b")}</tr>'
+
+    ph_rows = "".join([
+        phase_row("Eröffnung"),
+        phase_row("Mittelspiel"),
+        phase_row("Endspiel"),
+        f'<tr><td>Out-of-Book-Sprung (Fehler Mittelspiel ÷ Eröffnung)</td>'
+        f'{cell(w_sub, lambda s: _fmt_factor(s["phase_numbers"].get("oob_factor")), "is-col-w")}'
+        f'{cell(b_sub, lambda s: _fmt_factor(s["phase_numbers"].get("oob_factor")), "is-col-b")}</tr>',
+    ])
+
+    def fmt_conv(s):
+        c = s["error_numbers"]["conversion"]
+        if not c["games"]:
+            return "–"
+        return f"{c['won']}/{c['games']} ({c['pct']} %)"
+
+    def fmt_res(s):
+        r = s["error_numbers"]["resilience"]
+        if not r["games"]:
+            return "–"
+        return f"{r['saved']}/{r['games']} ({r['pct']} %)"
+
+    def fmt_clk(s):
+        ck = s["error_numbers"]["clock"]
+        if not ck["games"]:
+            return "– (keine Uhr)"
+        base = f"{ck['trouble_games']} von {ck['games']} Partien"
+        if not ck["trouble_games"] or ck.get("ratio") is None:
+            return base
+        return f"{base} | {num(ck['ratio'], 1)}-fache Fehler+Patzer-Rate"
+
+    def fmt_acc_acpl(s):
+        en = s["error_numbers"]
+        acc_txt = pct(en["accuracy_overall"], 1)
+        acpl_v = en["acpl_overall"]
+        if acpl_v is None:
+            return f"{acc_txt} | –"
+        pawns = f"{acpl_v / 100:.2f}".replace(".", ",")
+        return f"{acc_txt} | ACPL {acpl_v} ({pawns} Bauern/Zug)"
+
+    def fmt_counts(s):
+        en = s["error_numbers"]
+        return f"{en['inaccuracies']} / {en['mistakes']} / {en['blunders']}"
+
+    err_rows = "".join([
+        f'<tr><td>Genauigkeit | Ø ACPL (alle Züge)</td>'
+        f'{cell(w_sub, fmt_acc_acpl, "is-col-w")}'
+        f'{cell(b_sub, fmt_acc_acpl, "is-col-b")}</tr>',
+        f'<tr><td>Ungenauigkeit / Fehler / Patzer</td>'
+        f'{cell(w_sub, fmt_counts, "is-col-w")}'
+        f'{cell(b_sub, fmt_counts, "is-col-b")}</tr>',
+        f'<tr><td>Fehler + Patzer je 100 Züge</td>'
+        f'{cell(w_sub, lambda s: num(s["error_numbers"]["errors_per_100"], 1), "is-col-w")}'
+        f'{cell(b_sub, lambda s: num(s["error_numbers"]["errors_per_100"], 1), "is-col-b")}</tr>',
+        f'<tr><td>Kipp-Punkte je Partie</td>'
+        f'{cell(w_sub, lambda s: num(s["error_numbers"]["tipping_per_game"], 2), "is-col-w")}'
+        f'{cell(b_sub, lambda s: num(s["error_numbers"]["tipping_per_game"], 2), "is-col-b")}</tr>',
+        f'<tr><td>Vorteil verwertet (≥ +2,0)</td>'
+        f'{cell(w_sub, fmt_conv, "is-col-w")}'
+        f'{cell(b_sub, fmt_conv, "is-col-b")}</tr>',
+        f'<tr><td>Verluststellung gehalten (≤ −2,0)</td>'
+        f'{cell(w_sub, fmt_res, "is-col-w")}'
+        f'{cell(b_sub, fmt_res, "is-col-b")}</tr>',
+        f'<tr><td>Zeitnot (&lt; 10 % Restzeit, Vergleich zu Normalzeit)</td>'
+        f'{cell(w_sub, fmt_clk, "is-col-w")}'
+        f'{cell(b_sub, fmt_clk, "is-col-b")}</tr>',
+    ])
+
+    q = (d.get("online") or {}).get("quality") or {}
+    warn_html = f'<div class="cb-dna-warn">⚠ {e(q["bias_warning"])}</div>' if q.get("bias_warning") else ""
+    online_row = ""
+    if q and not using_online:
+        parts = []
+        for col, lbl in (("white", "Weiß"), ("black", "Schwarz")):
+            c = q["color_stats"][col]
+            if c.get("games"):
+                e100 = round(100 * (c["mistakes"] + c["blunders"]) / c["live_moves"]) if c.get("live_moves") else "–"
+                parts.append(f"{lbl}: {c['games']} P. | Score {pct(c['score_pct'])} | Genauigkeit {pct(c['accuracy'], 1)} | {e100} Fehler/100 Züge")
+        if parts:
+            online_row = f'<div class="cb-dna-online-note">{_online_tag(d)} Online-Zahlenwerte (getrennt): {" | ".join(parts)}</div>'
+
+    acpl_intro = (
+        '<p class="cb-acpl-intro"><strong>ACPL (Average Centipawn Loss):</strong> '
+        'Durchschnittlicher Stellungsverlust pro Zug in Hundertstel-Bauern im Vergleich zum besten Engine-Zug '
+        '(100 ACPL = 1,00 Bauer Verlust pro Zug – je kleiner der Wert, desto genauer das Spiel).</p>'
+    )
+    body = (
+        f'<div class="cb-dna-numbers">'
+        f'{warn_html}'
+        f'{acpl_intro}'
+        f'<div class="cb-dna-stack">'
+        f'<div class="cb-figure"><h3>Spielphasen</h3>'
+        f'<div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Spielphase</th>'
+        f'<th class="num is-col-w">Er hat Weiß</th><th class="num is-col-b">Er hat Schwarz</th></tr></thead>'
+        f'<tbody>{ph_rows}</tbody></table></div></div>'
+        f'<div class="cb-figure"><h3>Fehlerbild & Druck</h3>'
+        f'<div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Kennzahl</th>'
+        f'<th class="num is-col-w">Er hat Weiß</th><th class="num is-col-b">Er hat Schwarz</th></tr></thead>'
+        f'<tbody>{err_rows}</tbody></table></div></div>'
+        f'</div>'
+        f'{online_row}'
+        f'</div>'
+    )
+    return section("phasen", "Spielphasen & Fehlerbild", body, seg_note)
 
 
-POLES = {"charakter": ("ruhig", "scharf"), "koennen": ("stärker scharf", "stärker ruhig"),
-         "ambition": ("remisfreudig", "kämpferisch"), "verwertung": ("lässt liegen", "verwertet"),
-         "zaehigkeit": ("bricht ein", "zäh"), "uhr": ("schnell", "langsam"), "repertoire": ("eng", "breit")}
+def _archetypes_dropdown(dna: dict) -> str:
+    """Aufklappbare Übersicht aller 6 Spielertypen (Archetypen) mit Kennzeichnung der aktiven Farb-Typen."""
+    w_sub = dna.get("white") or {}
+    b_sub = dna.get("black") or {}
+    w_arch = w_sub.get("archetype") or {} if not w_sub.get("empty", True) else {}
+    b_arch = b_sub.get("archetype") or {} if not b_sub.get("empty", True) else {}
+    w_key, w_pct = w_arch.get("primary_key"), w_arch.get("primary_pct")
+    b_key, b_pct = b_arch.get("primary_key"), b_arch.get("primary_pct")
+    items = []
+    for key, arch in ARCHETYPES.items():
+        badges = []
+        if w_key == key:
+            pct_txt = f" · {w_pct:.0f} %" if w_pct is not None else ""
+            badges.append(f'<span class="tb-badge tb-badge--secondary"><span class="cb-colorpip cb-colorpip--w"></span>Er hat Weiß{pct_txt}</span>')
+        if b_key == key:
+            pct_txt = f" · {b_pct:.0f} %" if b_pct is not None else ""
+            badges.append(f'<span class="tb-badge tb-badge--secondary"><span class="cb-colorpip cb-colorpip--b"></span>Er hat Schwarz{pct_txt}</span>')
+        badge_html = f'<div class="cb-arch-item__badges">{"".join(badges)}</div>' if badges else ""
+        active_cls = " is-active" if badges else ""
+        items.append(
+            f'<div class="cb-arch-item{active_cls}">'
+            f'<div class="cb-arch-item__head">'
+            f'<div><strong>{e(arch["name"])}</strong> <span class="tb-meta">· {e(arch["short"])}</span></div>'
+            f'{badge_html}'
+            f'</div>'
+            f'<p>{e(arch["tagline"])}</p>'
+            f'</div>'
+        )
+    return (
+        f'<div class="tb-accordion cb-arch-dropdown">'
+        f'<details>'
+        f'<summary class="tb-summary">'
+        f'<span>Alle {len(ARCHETYPES)} Spielertypen im Überblick</span>'
+        f'{icon("chev", "tb-chevron")}'
+        f'</summary>'
+        f'<div class="tb-details-body"><div class="cb-arch-grid">{"".join(items)}</div></div>'
+        f'</details>'
+        f'</div>'
+    )
 
 
-def _seg5(step: int | None, label: str) -> str:
-    """Fünf Stufen als Segmentleiste; keine Stufe gefüllt = offen."""
-    cells = "".join(f'<i class="{"is-on" if step is not None and k - 2 == step else ""}"></i>' for k in range(5))
-    return f'<div class="cb-seg5" role="img" aria-label="{e(label)}" title="{e(label)}">{cells}</div>'
-
-
-def _scale(ax: dict) -> str:
-    """Eine Achse: Titel, Segmentleiste, Pole. Zahlen, Fallzahl und Beleg stehen in dossier.md."""
-    left, right = POLES.get(ax["key"], (ax["labels"][0], ax["labels"][4]))
-    return (f'<div class="cb-scale"><div class="cb-scale__title">{e(ax["title"])}</div>{_seg5(ax.get("step"), ax["label"])}'
-            f'<div class="cb-scale__poles"><span>{e(left)}</span><span>{e(right)}</span></div></div>')
-
-
-def _teil_chip(name: str, t: dict, weakest: bool = False) -> str:
-    v = "offen" if t.get("elo") is None else f'~{t["elo"]}'
-    return (f'<div class="cb-teil{" cb-teil--weak" if weakest else ""}"><div class="cb-teil__label">{e(name)}</div>'
-            f'<div class="cb-teil__value">{v}</div></div>')
-
-
-QUADRANTS = [  # (x-Seite, y-Seite, Vorliebe, Koennen, Hansen)
-    (-1, 1, "Stratege", "rechenstark", "Pragmatiker"), (1, 1, "Angreifer", "rechenstark", "Aktivist"),
-    (-1, -1, "Stratege", "rechenschwach", "Reflektor/Theoretiker"), (1, -1, "Angreifer", "rechenschwach", ""),
-]
-
-
-def style_map(prof: dict, who: str) -> str:
-    """Stil-Karte: x = Vorliebe (mag ruhig .. mag scharf), y = Können (Teil-Elo scharf - ruhig).
-    Spieler als Punkt mit 1- und 2-Sigma-Wolke; Mittelkreuz = Allrounder-Zone (unterhalb der Schwellen)."""
-    m = prof.get("map")
-    if not m:
+def profile_section(d, b=None, mine: dict | None = None) -> str:
+    dna, using_online = _get_dna(d)
+    if not dna:
         return ""
-    W, H, L, R, T, B = 440, 360, 30, 8, 8, 30
-    w, h = W - L - R, H - T - B
-    XR, YR = 1.0, 300.0                                       # Achsenbereich: ±1 Streuung, ±300 Elo
-
-    def X(x):
-        return L + (max(-XR, min(XR, x)) + XR) / (2 * XR) * w
-
-    def Y(y):
-        return T + (1 - (max(-YR, min(YR, y)) + YR) / (2 * YR)) * h
-    xc, yc = m["x_cut"], m["y_cut"]
-    t = prof["type"]
-    name = t["name"]
-    o = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-labelledby="cb-map-t"><title id="cb-map-t">Stil-Karte: {e(who)} '
-         f'liegt bei Vorliebe {m["x"]:+.2f} (Streuungen gegenüber gleich Starken) und Können {m["y"]:+.0f} Elo '
-         f'(scharf minus ruhig); Einordnung {e(name)}</title>',
-         '<defs><clipPath id="cb-map-clip"><rect x="%d" y="%d" width="%d" height="%d" rx="10"/></clipPath></defs>' % (L, T, w, h),
-         f'<rect class="map-bg" x="{L}" y="{T}" width="{w}" height="{h}" rx="10"/>',
-         f'<g clip-path="url(#cb-map-clip)">',
-         f'<rect class="map-zone" x="{X(-xc):.1f}" y="{T}" width="{X(xc) - X(-xc):.1f}" height="{h}"/>',
-         f'<rect class="map-zone" x="{L}" y="{Y(yc):.1f}" width="{w}" height="{Y(-yc) - Y(yc):.1f}"/>']
-    for v in (-200, 200):
-        o.append(f'<line class="grid" x1="{L}" x2="{L + w}" y1="{Y(v):.1f}" y2="{Y(v):.1f}"/>')
-    for v in (-0.6, 0.6):
-        o.append(f'<line class="grid" x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{T}" y2="{T + h}"/>')
-    o.append(f'<line class="axis0" x1="{L}" x2="{L + w}" y1="{Y(0):.1f}" y2="{Y(0):.1f}"/>'
-             f'<line class="axis0" x1="{X(0):.1f}" x2="{X(0):.1f}" y1="{T}" y2="{T + h}"/>')
-    # Wolke (2 sigma blass, 1 sigma deutlicher) und Punkt
-    px, py = X(m["x"]), Y(m["y"])
-    rx1, ry1 = m["sx"] / (2 * XR) * w, m["sy"] / (2 * YR) * h
-    o.append(f'<ellipse class="map-cloud2" cx="{px:.1f}" cy="{py:.1f}" rx="{2 * rx1:.1f}" ry="{2 * ry1:.1f}"/>'
-             f'<ellipse class="map-cloud1" cx="{px:.1f}" cy="{py:.1f}" rx="{rx1:.1f}" ry="{ry1:.1f}"/></g>')
-    # Quadranten-Beschriftung (der eigene hervorgehoben); liegt der Punkt auf der Ecke, rückt sie an die Mittelzone
-    for sx, sy, pref, comp, hansen in QUADRANTS:
-        on = name == f"{pref}, {comp}"
-        tx = L + 12 if sx < 0 else L + w - 12
-        anchor = "start" if sx < 0 else "end"
-        lines = 2
-        ty = T + 20 if sy > 0 else T + h - 13 * (lines - 1) - 12
-        box_x = (tx, tx + 120) if sx < 0 else (tx - 120, tx)
-        if box_x[0] - 14 <= px <= box_x[1] + 14 and ty - 26 <= py <= ty + 13 * lines + 4:
-            ty = Y(yc) - 13 * (lines - 1) - 10 if sy > 0 else Y(-yc) + 22
-        sub = f'<tspan x="{tx}" dy="14">{e(comp)}</tspan>'
-        o.append(f'<text class="map-q{" is-on" if on else ""}" x="{tx}" y="{ty}" text-anchor="{anchor}">{e(pref)}{sub}</text>')
-    near = abs(px - X(0)) < 70 and abs(py - Y(0)) < 30
-    ax_, ay_ = (X(0), Y(-yc) + 14) if near else (X(0), Y(0) + 4)
-    o.append(f'<text class="map-all{" is-on" if name == "Allrounder" else ""}" x="{ax_:.1f}" y="{ay_:.1f}" text-anchor="middle">Allrounder</text>')
-    lx = px + 10 if px < L + w - 80 else px - 10
-    o.append(f'<g class="map-dot"><title>{e(who)}: Vorliebe {m["x"]:+.2f} ±{m["sx"]:.2f}, Können {m["y"]:+.0f} ±{m["sy"]:.0f} Elo'
-             f'</title><circle cx="{px:.1f}" cy="{py:.1f}" r="12" class="map-hit"/><circle cx="{px:.1f}" cy="{py:.1f}" r="5.5"/></g>'
-             f'<text class="map-who" x="{lx:.1f}" y="{py + 4:.1f}" text-anchor="{"start" if lx > px else "end"}">{e(who)}</text>')
-    # Achsen-Pole außen
-    o.append(f'<text class="tick" x="{L}" y="{H - 10}">← mag ruhig</text>'
-             f'<text class="tick" x="{L + w}" y="{H - 10}" text-anchor="end">mag scharf →</text>'
-             f'<text class="tick" transform="translate({L - 12} {T + h}) rotate(-90)">← stärker im Ruhigen</text>'
-             f'<text class="tick" transform="translate({L - 12} {T}) rotate(-90)" text-anchor="end">stärker im Scharfen →</text>')
-    o.append("</svg>")
-    return f'<figure class="cb-map cb-chart">{"".join(o)}</figure>'
-
-
-def profile_section(d, b, mine: dict | None) -> str:
-    prof = d.get("profile")
-    if not prof:
-        return ""
-    ax, te, t = prof["axes"], prof["teil"], prof["type"]
-    ps = (b or {}).get("profile_summary") or {}
-    hansen = f'<span class="cb-prof__hansen">≈ {e(t["hansen"])} (Hansen)</span>' if t.get("hansen") else ""
-    lever = (f'<div class="cb-goal cb-prof__lever">{icon("target")}<span>{e(ps["lever"])}</span></div>'
-             if ps.get("lever") else "")
-    # Endspiel steht in der Zeile "je Phase"; hier nur die Stellungsarten des Mittelspiels
-    teil = "".join(_teil_chip(lbl, te[k]) for k, lbl in (("scharf", "Scharf"), ("ruhig", "Ruhig")))
-    ph = ax["phasen"]
-    phases = "".join(_teil_chip(p, tt, ph.get("weakest") == p) for p, tt in ph["teil"].items())
-    order = ("charakter", "koennen", "ambition", "verwertung", "zaehigkeit", "uhr", "repertoire")
-    scales = "".join(_scale(ax[k]) for k in order if k in ax)
-    corr = ""
-    if mine:
-        items = "".join(f"<li>{e(r)}</li>" for r in mine["reasons"] + mine["hints"])
-        mids = [f["id"] for f in mine["facts"][:2]]
-        corr = (f'<div class="cb-corr"><div class="cb-corr__head"><span class="cb-corr__k">Dein Zielkorridor</span>'
-                f'<span class="cb-corr__v">{e(mine["label"])}</span></div>'
-                f'<div class="cb-corr__bar">{_seg5(mine["target"] - 3, mine["label"])}'
-                f'<div class="cb-scale__poles"><span>ruhig</span><span>scharf</span></div></div>'
-                f'<ul class="cb-corr__list">{items}</ul>'
-                f'<div class="cb-corr__foot">Aus deinen Angaben (Annahmen, nicht gemessen){ev_buttons(mids)}</div></div>')
-    who = d["identity"].get("last") or d["identity"].get("display", "")
-    body = f"""<div class="cb-prof">
-  <div class="cb-prof__main">
-    <div class="cb-prof__name"><span>{e(t["name"])}</span>{hansen}</div>
-    {lever}
-    <div class="cb-prof__k">Teil-Elo je Stellungsart</div><div class="cb-teils">{teil}</div>
-    <div class="cb-prof__k">je Phase</div><div class="cb-teils">{phases}</div>
-  </div>
-  {style_map(prof, who)}
-  <div class="cb-scales">{scales}</div>
-  {corr}
-</div>"""
-    return section("profil", "Spielerprofil", body)
+    has_w, has_b = not dna["white"].get("empty"), not dna["black"].get("empty")
+    if has_w and has_b:
+        default = "both"
+        toggle = seg("dna", [("both", "Gesamtübersicht"), ("white", "Er hat Weiß"), ("black", "Er hat Schwarz")], default)
+    else:
+        default = "white" if has_w else "black"
+        toggle = f'<span class="tb-badge">{"Er hat Weiß" if has_w else "Er hat Schwarz"}</span>'
+    src_note = f'<div class="cb-dna-online-note">{_online_tag(d)} Profil aus Online-Partien (zu wenige Turnierpartien).</div>' if using_online else ""
+    cards = "".join(_dna_color_card(dna[c], c) for c in ("white", "black") if not dna[c].get("empty"))
+    body = (
+        f'{src_note}'
+        f'<div class="cb-dna">'
+        f'{_dna_radar(dna)}'
+        f'<div class="cb-dna-cards">{cards}</div>'
+        f'</div>'
+        f'{_archetypes_dropdown(dna)}'
+    )
+    return (f'<section class="cb-section" id="profil" data-dna-view="{default}">'
+            f'<header><div><h2>Spielerprofil</h2></div>{toggle}</header>{body}</section>')
 
 
 def _online_tag(d) -> str:
@@ -385,110 +526,6 @@ def _online_tag(d) -> str:
     a = acc[0] if acc else {}
     return (f'<span class="cb-ontag">{icon("globe")}Online · {e(a.get("username", ""))} · '
             f'{round((a.get("confidence") or 0) * 100)} %</span>')
-
-
-def _line_eval(o: dict, fen: str, checks: dict, d: dict):
-    """Engine-Wert der Zielstellung: zitierte Engine-Prüfung (E…) mit gleicher Stellung, sonst Eröffnungsbaum."""
-    for ev in o.get("evidence") or []:
-        c = checks.get(ev)
-        if c and c.get("candidates") and c.get("fen", "").split(" ")[:4] == fen.split(" ")[:4]:
-            return c["candidates"][0].get("eval"), c["candidates"][0].get("mate")
-    for tr in ((d.get("trees") or {}), ((d.get("online") or {}).get("trees") or {})):
-        for t in tr.values():
-            for nd in t["nodes"].values():
-                if nd.get("fen", "").split(" ")[:4] == fen.split(" ")[:4] and nd.get("eval") is not None:
-                    return nd["eval"], None
-    return None, None
-
-
-def _opening_card(o: dict, me: str, online: bool, tag: str, checks: dict, d: dict, mine_hit: bool = False) -> str:
-    fen, last = line_to_fen(o.get("line", ""))
-    basis = {"partien": ("Turnierpartie", "tb-badge--success"), "theorie": ("Theorie", "tb-badge--secondary"),
-             "beides": ("Turnierpartie", "tb-badge--success")}.get(o.get("basis", ""), ("", ""))
-    if online:
-        basis = ("Online-Partien", "cb-badge--online")
-    bb = f'<span class="tb-badge {basis[1]}">{basis[0]}</span>' if basis[0] else ""
-    if mine_hit:
-        bb += '<span class="tb-badge cb-badge--mine">trifft dein Repertoire</span>'
-    cp, mate = _line_eval(o, fen, checks, d) if o.get("line") else (None, None)
-    board = (f'<div class="cb-boardwrap"><div class="cb-board" data-fen="{e(fen)}" data-last="{e(last or "")}" data-flip="{"1" if me == "black" else "0"}" '
-             f'data-label="Zielstellung"></div>{eval_chip(cp, mate)}</div>') if o.get("line") else "<div></div>"
-    line = f'<div class="cb-line">{e(o.get("line", ""))}</div>' if o.get("line") else ""
-    return (f'<div class="cb-oprep{" cb-oprep--online" if online else ""}">{board}<div class="cb-oprep__body">'
-            f'{tag if online else ""}<h4>{e(o.get("title", ""))} {bb}</h4>{line}<p>{e(o.get("idea", ""))}</p>'
-            f'{ev_buttons(o.get("evidence"))}</div></div>')
-
-
-def _repertoire_paths(mine: dict | None, side: str) -> list[str]:
-    from ..profile import _san_path
-    r = (mine or {}).get("repertoire") or {}
-    keys = ("white",) if side == "as_white" else ("vs_e4", "vs_d4", "vs_other")
-    return [_san_path(r[k]) for k in keys if r.get(k)]
-
-
-def plan_panel(side: str, p: dict, d: dict, checks: dict, mine: dict | None = None) -> str:
-    from ..profile import _san_path
-    me = "white" if side == "as_white" else "black"
-    tag = _online_tag(d)
-    paths = _repertoire_paths(mine, side)
-
-    def hit(o):
-        lp = _san_path(o.get("line", ""))
-        return bool(o.get("line")) and any(lp == x or lp.startswith(x + " ") for x in paths)
-    out = []
-    if p.get("goal"):
-        out.append(f'<div class="cb-goal">{icon("target")}<span>{e(p["goal"])}</span></div>')
-    if p.get("online_goal"):
-        out.append(f'<div class="cb-goal cb-goal--online">{icon("globe")}<span>{e(p["online_goal"])}</span></div>')
-    ops = []
-    for o in sorted(p.get("opening", []), key=lambda o: not hit(o)):   # stabil: Treffer zuerst, sonst Reihenfolge des Plans
-        pair = []
-        if o.get("line"):
-            pair.append(_opening_card(o, me, False, tag, checks, d, hit(o)))
-        if o.get("online"):
-            pair.append(_opening_card(o["online"], me, True, tag, checks, d))
-        ops.append(f'<div class="cb-pair">{"".join(pair)}</div>')
-    steps = []
-    for st in p.get("plan", []):
-        c = PH_COLOR.get(st.get("phase", ""), "var(--strength)")
-        on = st.get("online")
-        online = (f'<div class="cb-online">{tag}<div class="cb-step__do">{e(on.get("do"))}</div>'
-                  f'<div class="cb-step__why">{e(on.get("why", ""))}</div>{ev_buttons(on.get("evidence"))}</div>') if on else ""
-        steps.append(f"""<div class="cb-step"><div class="cb-step__phase"><span class="tb-dot" style="--c:{c}"></span>{e(st.get('phase'))}</div>
-<div><div class="cb-step__do">{e(st.get('do'))}</div><div class="cb-step__why">{e(st.get('why'))}</div>{ev_buttons(st.get('evidence'))}{online}</div></div>""")
-    if steps:
-        out.append(f'<h3 class="cb-sub">Plan nach Phasen</h3><div class="cb-steps">{"".join(steps)}</div>')
-    if ops:
-        out.append(f'<h3 class="cb-sub">Eröffnung</h3><div class="cb-openings">{"".join(ops)}</div>')
-    av = p.get("avoid", [])
-    if av:
-        items = []
-        for a in av:
-            on = a.get("online")
-            online = (f'<div class="cb-online cb-online--inline">{tag}<div>{e(on.get("text"))}</div>{ev_buttons(on.get("evidence"))}</div>') if on else ""
-            main = f'{e(a["text"])}{ev_buttons(a.get("evidence"))}' if a.get("text") else ""
-            items.append(f'<li>{icon("ban")}<div>{main}{online}</div></li>')
-        out.append(f'<h3 class="cb-sub">Vermeiden</h3><ul class="cb-avoid">{"".join(items)}</ul>')
-    return "".join(out)
-
-
-def plan_section(b, d, checks, mine: dict | None = None) -> str:
-    if not b:
-        return section("plan", "Matchplan", '<div class="tb-empty">Noch kein Matchplan (matchplan.json fehlt). '
-                       'Die Datenabschnitte unten sind vollständig.</div>')
-    cs = d["color_stats"]
-    sides = tuple((d.get("mode") or {}).get("sides") or ("as_white", "as_black"))
-    default = sides[0] if len(sides) == 1 else (
-        "as_white" if (cs["black"]["games"] or 0) >= (cs["white"]["games"] or 0) else "as_black")
-    toggle = seg("plan", [("as_white", "Ich habe Weiß"), ("as_black", "Ich habe Schwarz")], default) if len(sides) > 1 else         f'<span class="tb-badge">{"Ich habe Weiß" if default == "as_white" else "Ich habe Schwarz"}</span>'
-    panels = "".join(
-        f'<div class="cb-plan cb-planpanel" data-panel-group="plan" data-panel="{side}"{"" if side == default else " hidden"}>'
-        f'{plan_panel(side, b.get(side) or {}, d, checks, mine)}</div>' for side in sides)
-    watch = ""
-    if b.get("watch"):
-        items = "".join(f'<li>{icon("alert")}<div>{e(w["text"])}{ev_buttons(w.get("evidence"))}</div></li>' for w in b["watch"])
-        watch = f'<h3 class="cb-sub">Achtung</h3><ul class="cb-avoid cb-watch">{items}</ul>'
-    return section("plan", "Matchplan", panels + watch, toggle)
 
 
 def openings_section(d) -> str:
@@ -505,7 +542,7 @@ def openings_section(d) -> str:
   <div class="cb-boardwrap cb-boardwrap--side"><div class="cb-board"></div><span class="tb-chip cb-eval" data-eval hidden title="Engine-Bewertung aus Sicht von Weiß">{icon("activity")}<span class="cb-eval__value"></span></span></div>
   <div class="cb-vside">
     <div class="cb-crumbs"></div>
-    <div><div class="cb-opname"></div></div>
+    <div><div class="cb-opname"></div><div class="cb-nodeinfo tb-meta"></div></div>
     <div class="cb-moves"></div>
     <div class="cb-vctl cb-tree-actions"><button class="tb-btn tb-btn--outline tb-btn--icon tb-btn--sm" data-t="first" type="button" aria-label="Ausgangsstellung" title="Ausgangsstellung">{icon('first')}</button>
     <button class="tb-btn tb-btn--outline tb-btn--icon tb-btn--sm" data-t="prev" type="button" aria-label="Zug zurück" title="Zug zurück (←)">{icon('prev')}</button>
@@ -514,171 +551,6 @@ def openings_section(d) -> str:
   </div>
 </div>"""
     return section("eroeffnungen", "Eröffnungen", explorer, toggle)
-
-
-def phases_section(d) -> str:
-    cs = d["color_stats"]
-    groups = ["Eröffnung", "Mittelspiel", "Endspiel"]
-    ser = []
-    for col in ("white", "black"):
-        if not cs[col]["games"]:
-            continue
-        ph = cs[col]["phases"]
-        ser.append({"name": f"mit {COL[col]}", "color": f"var(--c-{col})",
-                    "values": [ph[g]["errors_per_100"] for g in groups],
-                    "thin": [ph[g]["live"] < 40 for g in groups]})
-    notes = [" · ".join(f"{COL[c][0]} {cs[c]['phases'][g]['live']}" for c in ("white", "black") if cs[c]["games"]) for g in groups]
-    ymax = max([v for s in ser for v in s["values"] if v is not None] + [5])
-    chart = charts.grouped_bars(groups, ser, y_max=ymax * 1.15, unit="je 100", fmt=lambda v: f"{v:.0f}", notes=notes)
-    legend = "".join(f'<span><span class="tb-dot" style="--c:var(--c-{c})"></span>Er hat {COL[c]}</span>' for c in ("white", "black") if cs[c]["games"])
-    fig = (f'<figure class="cb-figure"><h3>Fehler und Patzer je 100 bewertbare Züge</h3><div class="tb-legend">{legend}</div>'
-           f'<div class="cb-chart">{chart}</div></figure>')
-    cols = []
-    for col in ("white", "black"):
-        c = cs[col]
-        if not c["games"]:
-            continue
-        cv, rs = c["conversion"], c["resilience"]
-        tiles = "".join([
-            stat("Performance", e(c["performance"] or "–")),
-            stat("Genauigkeit", pct(c["accuracy"], 1)),
-            stat("Kipp-Punkte je Partie", num(c["tipping_per_game"], 2)),
-            stat("Erwartung nach Eröffnung", num(c["exp_after_opening"], 2) if c["exp_after_opening"] is not None else "–"),
-            stat("Gewinnstellung verwertet", f"{cv['won']}/{cv['games']}" if cv["games"] else "–"),
-            stat("Verluststellung gehalten", f"{rs['saved']}/{rs['games']}" if rs["games"] else "–"),
-        ])
-        cols.append(f'<div class="cb-figure"><div class="cb-colhead"><span class="cb-colorpip cb-colorpip--{col[0]}"></span>Er hat {COL[col]}</div>'
-                    f'{wdl_bar(c["w"], c["d"], c["l"])}<div class="cb-tiles">{tiles}</div></div>')
-    return section("phasen", "Spielphasen & Fehlerbild", f'<div class="cb-twocol">{"".join(cols)}</div>{fig}{_online_quality(d)}')
-
-
-def _online_quality(d) -> str:
-    """Online-Fehlerbild aus der Lichess-Analyse, getrennt und gestrichelt (Schnell/Blitz, nicht mit Turnier mischen)."""
-    q = (d.get("online") or {}).get("quality")
-    if not q:
-        return ""
-    cols = []
-    for col in ("white", "black"):
-        c = q["color_stats"][col]
-        if not c["games"]:
-            continue
-        per100 = round(100 * (c["mistakes"] + c["blunders"]) / c["live_moves"]) if c["live_moves"] else None
-        ph = [(p, v["errors_per_100"]) for p, v in c["phases"].items() if v["errors_per_100"] is not None and v["live"] >= 15]
-        worst = max(ph, key=lambda x: x[1]) if ph else None
-        tiles = "".join([
-            stat("Score", pct(c["score_pct"])),
-            stat("Genauigkeit", pct(c["accuracy"], 1)),
-            stat("Fehler je 100 Züge", "–" if per100 is None else str(per100)),
-            stat("Kipp-Punkte je Partie", num(c["tipping_per_game"], 2)),
-            stat("Schwächste Phase", e(worst[0]) if worst else "–"),
-        ])
-        cols.append(f'<div><div class="cb-colhead"><span class="cb-colorpip cb-colorpip--{col[0]}"></span>Er hat {COL[col]}</div>'
-                    f'<div class="cb-tiles">{tiles}</div></div>')
-    return (f'<div class="cb-online cb-onlineq">{_online_tag(d)}<h3 class="cb-sub">Online-Fehlerbild '
-            f'</h3>'
-            f'<div class="cb-twocol">{"".join(cols)}</div></div>')
-
-
-def moments_section(d, b) -> str:
-    km = d["key_moments"]
-    if not km:
-        return ""
-    notes = (b or {}).get("moments", {})
-    cards = []
-    for k in km:
-        lvl = "Patzer" if k["level"] == "blunder" else "Fehler"
-        badge = f"cb-lvlbadge cb-g-{k['level']}"
-        dec = '<span class="tb-badge tb-badge--destructive">partieentscheidend</span>' if k.get("decisive") else ""
-        mv = f"{k['move_no']}{'.' if k['is_white'] else '…'}"
-        take = notes.get(k["id"])
-        clk = f" · Uhr: {k['clock_min']:.0f} min" if k.get("clock_min") is not None else ""
-        cards.append(f"""<article class="cb-moment" id="{k['id']}">
-<div class="cb-moment__head"><span class="cb-moment__title">{k['id']} · {e(k['opponent'].split(',')[0])} {e(k['date'][:4])}</span><span class="cb-moment__badges">{dec}<span class="tb-badge {badge}">{lvl}</span></span></div>
-<div class="cb-boardwrap"><div class="cb-board" data-fen="{e(k['fen'])}" data-lvl="{e(k['level'])}" data-played="{e(k['uci'])}" data-best="{e(k['best_uci'] or '')}" data-flip="{'0' if k['is_white'] else '1'}" data-label="Stellung vor {mv}{e(k['san'])}"></div>{eval_chip(k.get('cp_after'), k.get('mate_after'), 'Engine-Bewertung nach dem Zug, Sicht von Weiß')}</div>
-<dl class="cb-moment__moves"><dt>gespielt</dt><dd class="cb-g-{k['level']}-text">{mv}{e(k['san'])}{GLYPH[k['level']]}</dd>
-<dt>besser</dt><dd style="color:var(--success)">{e(' '.join(k['pv'][:5]) or k['best_san'])}</dd></dl>
-<div class="cb-exp" title="Erwartungswert für ihn vor und nach dem Zug"><span>{round(k['exp_before'] * 100)} %</span><div class="tb-bar cb-expbar"><i style="--w:{k['exp_before'] * 100:.0f}%;--c:var(--border-strong)"></i><i style="--w:{k['exp_after'] * 100:.0f}%;--c:var(--destructive)"></i></div><span>{round(k['exp_after'] * 100)} %</span></div>
-<div class="cb-moment__meta">{e(k['phase'])} · {'mit Weiß' if k['is_white'] else 'mit Schwarz'}{clk} · <a href="#partien" data-open-game="{e(k['game'])}" data-ply="{k['ply'] - 1}">in der Partie</a></div>
-{f'<p class="cb-moment__take">{e(take)}</p>' if take else ''}</article>""")
-    return section("stellungen", "Schlüsselstellungen", f'<div class="cb-moments">{"".join(cards)}</div>')
-
-
-def time_section(d, viewer) -> str:
-    ts = d["time"]
-    if not ts.get("games"):
-        return section("zeit", "Bedenkzeit", '<div class="tb-empty">Keine Partien mit Uhrzeiten vorhanden.</div>')
-    series, dots, mx, legend_items = [], [], 0, []
-    palette = ["var(--brand-primary)", "var(--bike)", "var(--brand-accent)", "var(--success)", "var(--strength)", "var(--team-yellow)"]
-    gi = 0
-    for g in d["games"]:
-        if not g["has_clock"]:
-            continue
-        mv = viewer[g["id"]]
-        pts = [(i // 2 + 1, m["clk"] / 60) for i, m in enumerate(mv) if m["own"] and m["clk"] is not None]
-        if not pts:
-            continue
-        mx = max(mx, max(p[1] for p in pts))
-        color = palette[gi % len(palette)]
-        gi += 1
-        series.append({"name": g["opponent"].split(",")[0], "color": color, "points": pts, "thin": True})
-        legend_items.append(f'<span><span class="tb-dot" style="--c:{color}"></span>{e(g["opponent"].split(",")[0])} {e(g["date"][:4])}</span>')
-        for i, m in enumerate(mv):
-            if m["own"] and m["clk"] is not None and m["lvl"] in ("mistake", "blunder"):
-                dots.append({"x": i // 2 + 1, "y": m["clk"] / 60, "color": "var(--destructive)", "title": f"{m['san']} ({m['lvl']})"})
-    max_move = max(p[0] for s in series for p in s["points"])
-    xt = [(x, str(x)) for x in range(10, max_move + 1, 10)]
-    chart = charts.line_chart(series, x_domain=(1, max_move), y_domain=(0, (mx // 15 + 1) * 15), x_ticks=xt,
-                              y_ticks=[v for v in range(0, int((mx // 15 + 1) * 15) + 1, 15)], unit="min",
-                              refs=[{"y": config.TIME_TROUBLE_SEC / 60, "label": "5 min"}, {"x": 40, "label": "Zug 40"}],
-                              dots=dots, band=(0, config.TIME_TROUBLE_SEC / 60), label_end=False)
-    ca = ts["clock_at"]
-    tiles = "".join([
-        stat("Partien mit Zeitnot vor Zug 40", f"{ts['trouble_games']}/{ts['games']}"),
-        *[stat(f"Ø Restzeit Zug {k}", f"{num(v['avg_min'], 0)} min") for k, v in ca.items() if v["n"]],
-        stat("Fehler in Zeitnot / Züge", f"{ts['errors_in_trouble']}/{ts['moves_in_trouble']}"),
-    ])
-    fig = (f'<figure class="cb-figure"><h3>Seine Restzeit je Zug</h3><div class="tb-legend">{"".join(legend_items)}<span><span class="tb-dot" style="--c:var(--destructive)"></span>eigener Fehler/Patzer</span></div><div class="cb-chart">{chart}</div>'
-           f'</figure>')
-    return section("zeit", "Bedenkzeit", f'<div class="cb-tiles">{tiles}</div>{fig}')
-
-
-def form_section(d) -> str:
-    parts = []
-    hist = d.get("ratings") or []
-    if hist:
-        gd = [(g["date"], f"{g['white']} – {g['black']} {g['result']}") for g in d["games"] if g["date"]]
-        rc = charts.rating_chart(hist, gd)
-        if rc:
-            legend = ('<div class="tb-legend"><span><span class="tb-dot" style="--c:var(--c-white)"></span>FIDE-Elo (Standard)</span>'
-                      '<span><span class="tb-dot" style="--c:var(--c-black)"></span>analysierte Partien</span></div>')
-            parts.append(f'<figure class="cb-figure"><h3>Elo-Verlauf</h3>{legend}<div class="cb-chart">{rc}</div></figure>')
-    t = d.get("team") or {}
-    if t:
-        rec = t["recent"]
-        chips = "".join(
-            f'<span class="cb-res cb-res--{"w" if r["result"] in ("1", "+") else "l" if r["result"] in ("0", "-") else "d"}" '
-            f'title="{e(r["season"])} R{r["round"]} Brett {r["board"]}: {e(r["opponent"])} ({r["opponent_dwz"] or "–"}, {e(r["opponent_team"])})">'
-            f'{e(r["result"])}</span>' for r in reversed(rec))
-        bc = t["by_color"]
-        tiles = "".join([
-            stat("Punkte mit Weiß", f"{num(bc['white']['points'], 1)}/{bc['white']['games']}", "var(--c-white)"),
-            stat("Punkte mit Schwarz", f"{num(bc['black']['points'], 1)}/{bc['black']['games']}", "var(--c-black)"),
-        ])
-        rows = "".join(f'<tr><td>{e(s["season"])}</td><td>{e(s["team"])}</td><td>{e(s["division"].replace("-", " ").title())}</td>'
-                       f'<td class="num">{e(s["boards"])}</td><td class="num">{num(s["points"], 1)}/{s["games"]}</td>'
-                       f'<td class="num">{s["avg_opp_dwz"] or "–"}</td></tr>' for s in t["seasons"])
-        recent_rows = "".join(
-            f'<tr><td>{e(r["season"])} R{r["round"]}</td><td class="num">{r["board"] or ""}</td>'
-            f'<td><span class="cb-colorpip cb-colorpip--{r["color"][0]}"></span></td><td>{e(r["opponent"])}<div class="tb-meta">{e(r["opponent_team"])}</div></td>'
-            f'<td class="num">{r["opponent_dwz"] or "–"}</td><td class="num"><b>{e(r["result"])}</b></td></tr>' for r in rec)
-        parts.append(f"""<div class="cb-figure"><h3>Mannschaftskämpfe</h3><div class="cb-form">{chips}</div>
-<p class="cb-note">Letzte {len(rec)} Partien, älteste links. Ergebnisse vom Ligaserver; Züge sind dort nicht erfasst.</p>
-<div class="cb-tiles">{tiles}</div></div>
-<div class="cb-twocol"><div><h3 class="cb-sub">Saisons</h3><div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Saison</th><th>Team</th><th>Liga</th><th class="num">Brett</th><th class="num">Punkte</th><th class="num">Ø DWZ</th></tr></thead><tbody>{rows}</tbody></table></div></div>
-<div><h3 class="cb-sub">Zuletzt</h3><div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Runde</th><th class="num">Brett</th><th></th><th>Gegner</th><th class="num">DWZ</th><th class="num">Erg.</th></tr></thead><tbody>{recent_rows}</tbody></table></div></div></div>""")
-    if not parts:
-        return ""
-    return section("form", "Form & Mannschaft", "".join(parts))
 
 
 GLYPH = {"inaccuracy": "?!", "mistake": "?", "blunder": "??"}
@@ -760,44 +632,6 @@ def games_section(d, viewer) -> str:
     return section("partien", "Partien", viewer_html)
 
 
-def facts_section(d) -> str:
-    cs = d["color_stats"]
-    focus = (d.get("mode") or {}).get("opponent_color")      # briefing-medium: nur seine Farbe in dieser Partie
-    cols = (focus,) if focus else ("white", "black")
-
-    def row(label, f, thin_key=None):
-        tds = []
-        for c in (cs[k] for k in cols):
-            v = f(c) if c["games"] else "–"
-            tds.append(f'<td class="num">{v}</td>')
-        return f"<tr><td>{e(label)}</td>{''.join(tds)}</tr>"
-
-    def errors_per_100(c):
-        return round(100 * (c["mistakes"] + c["blunders"]) / c["live_moves"]) if c["live_moves"] else None
-
-    def weakest_phase(c):
-        ph = [(p, v["errors_per_100"]) for p, v in c["phases"].items() if v["errors_per_100"] is not None and v["live"] >= 15]
-        if not ph:
-            return "–"
-        p, v = max(ph, key=lambda x: x[1])
-        return f"{p} ({v:.0f})"
-
-    # Kennzahlen je Farbe fuer die Matchplanung: Staerke, Fehlerneigung, wo die Fehler liegen
-    rows = [
-        row("Partien (S / R / N)", lambda c: f"{c['games']} ({c['w']} / {c['d']} / {c['l']})"),
-        row("Performance", lambda c: e(c["performance"] or "–")),
-        row("Genauigkeit", lambda c: pct(c["accuracy"], 1)),
-        row("Fehler + Patzer je 100 bewertbare Züge", lambda c: errors_per_100(c) if errors_per_100(c) is not None else "–"),
-        row("Kipp-Punkte je Partie", lambda c: num(c["tipping_per_game"], 2)),
-        row("Fehleranfälligste Phase (je 100)", weakest_phase),
-        row("Erwartungswert nach der Eröffnung", lambda c: num(c["exp_after_opening"], 2) if c["exp_after_opening"] is not None else "–"),
-    ]
-    heads = "".join(f'<th class="num">Er hat {COL[k]}</th>' for k in cols)
-    table = (f'<div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Kennzahl</th>{heads}'
-             f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
-    return section("kennzahlen", "Kennzahlen", table)
-
-
 # ---------------------------------------------------------------- Zusammenbau
 def _slim_trees(tr):
     if not tr:
@@ -829,7 +663,7 @@ def payload_for(pdir: Path, d: dict, viewer: dict, with_me: bool = True) -> dict
 
 
 def page(d: dict, b: dict | None, sections: list[tuple[str, str, str]], payload: dict, title: str, out: Path,
-         product: str = "chess-opponent-research-deep") -> Path:
+         product: str = "chess-opponent-research-deep", dna_view: str = "both") -> Path:
     """Eine offline lauffaehige HTML-Seite im gemeinsamen Design (alle Stufen)."""
     sections = [s for s in sections if s[2]]
     css = (A / "toolbox-ui.css").read_text(encoding="utf-8") + "\n" + (A / "report.css").read_text(encoding="utf-8")
@@ -845,7 +679,7 @@ def page(d: dict, b: dict | None, sections: list[tuple[str, str, str]], payload:
 </head>
 <body>
 {piece_sprite()}
-<main class="tb-page cb-page">
+<main class="tb-page cb-page" data-dna-view="{e(dna_view)}">
 {head(d, b)}
 {nav([(sid, t) for sid, t, _ in sections])}
 {''.join(s for _, _, s in sections)}
@@ -861,6 +695,138 @@ def page(d: dict, b: dict | None, sections: list[tuple[str, str, str]], payload:
     return out
 
 
+def _compact_bullets_from_legacy(side_plan: dict) -> list[dict]:
+    """Verdichtet ein aelteres matchplan.json auf maximal 3 Stichpunkte."""
+    out: list[dict] = []
+    ops = side_plan.get("opening") or []
+    if ops and ops[0].get("line"):
+        o = ops[0]
+        out.append({"label": "Eröffnung", "text": f"{o['line']} – {o.get('idea', '')}".strip(" –"),
+                    "evidence": o.get("evidence") or []})
+    for st in side_plan.get("plan") or []:
+        if len(out) >= 3:
+            break
+        out.append({"label": st.get("phase") or "Plan", "text": st.get("do", ""),
+                    "evidence": st.get("evidence") or []})
+    for av in side_plan.get("avoid") or []:
+        if len(out) >= 3:
+            break
+        if av.get("text"):
+            out.append({"label": "Meiden", "text": av["text"], "evidence": av.get("evidence") or []})
+    return out[:3]
+
+
+def _auto_bullets(d: dict, side: str) -> list[dict]:
+    """Regelbasierter 3-Punkte-Kurzplan als Fallback, falls noch keine matchplan.json vorliegt."""
+    opp_col = "black" if side == "as_white" else "white"
+    bullets: list[dict] = []
+    facts = d.get("facts") or []
+
+    def find_fact(topic: str) -> str | None:
+        return next((f["id"] for f in facts if f.get("scope") in (opp_col, "all") and f.get("topic") == topic), None)
+
+    # 1. Eroeffnung aus dem Baum
+    rep_lines = (d.get("repertoire") or {}).get(f"{opp_col}_lines") or []
+    if rep_lines:
+        ln = rep_lines[0]
+        ev = [ln["fact"]] if ln.get("fact") else []
+        bullets.append({
+            "label": "Eröffnung",
+            "text": f"Häufigste Linie gegen dich: {ln['line']} ({ln['n']}×, {pct(ln.get('score_pct'))} Score).",
+            "evidence": ev,
+        })
+
+    # 2. ChessDNA-Stil & Mittelspiel-Schwaeche
+    dna, _ = _get_dna(d)
+    if dna and not dna[opp_col].get("empty"):
+        sub = dna[opp_col]
+        sk = sub["skills"]
+        pn = sub["phase_numbers"]
+        en = sub["error_numbers"]
+        f_err = find_fact("fehler")
+        if sk["tactics"] >= 62 and sk["positional"] >= 62:
+            txt = (f"Im Mittelspiel beidseitig stark (Taktik {round(sk['tactics'])}, Ruhig {round(sk['positional'])}) – "
+                   f"Druck über Eröffnungs-Überraschung, Endspiel oder Uhr aufbauen.")
+        elif sk["tactics"] <= 42 and sk["positional"] <= 42:
+            txt = (f"Im Mittelspiel beidseitig anfällig (Taktik {round(sk['tactics'])}, Ruhig {round(sk['positional'])}) – "
+                   f"früh aus bekannten Bahnen lösen und praktisch spielen.")
+        elif sk["tactics"] + 10 < sk["positional"]:
+            txt = f"Positionell stabiler als taktisch (Taktik {round(sk['tactics'])} vs. Ruhig {round(sk['positional'])}) – konkret und scharf halten."
+        elif sk["positional"] + 10 < sk["tactics"]:
+            txt = f"Taktisch stärker als positionell (Taktik {round(sk['tactics'])} vs. Ruhig {round(sk['positional'])}) – ruhig und prophylaktisch steuern."
+        elif pn.get("oob_factor") is not None and pn["oob_factor"] >= 2.0:
+            txt = f"Deutlicher Abfall nach der Eröffnung (Out-of-Book-Faktor {num(pn['oob_factor'], 2)}×) – früh aus bekannten Linien abbiegen."
+        else:
+            txt = f"Fehlerbild {num(en['errors_per_100'], 1)} Fehler/Patzer je 100 Züge bei {pct(en['accuracy_overall'], 1)} Genauigkeit."
+        bullets.append({"label": "Mittelspiel", "text": txt, "evidence": [f_err] if f_err else []})
+
+        # 3. Verwertung / Endspiel / Uhr
+        ck = en["clock"]
+        conv = en["conversion"]
+        res = en["resilience"]
+        f_cv = find_fact("verwertung")
+        f_rs = find_fact("widerstand")
+        if ck["games"] and ck.get("ratio") is not None and ck["ratio"] >= 1.5 and ck["trouble_games"] >= 2:
+            txt = f"Zeitnot-anfällig ({ck['trouble_games']}/{ck['games']} Partien < 10 %, {num(ck['ratio'], 1)}× Fehlerfaktor) – praktisch Druck machen."
+            ev = [f_err] if f_err else []
+        elif conv["games"] >= 3 and conv["pct"] is not None and conv["pct"] < 60:
+            txt = f"Lässt Vorteile liegen (nur {conv['won']}/{conv['games']} gewonnen) – zäh weiterspielen und Gegenspiel suchen."
+            ev = [f_cv] if f_cv else []
+        elif res["games"] >= 3 and res["pct"] is not None and res["pct"] < 35:
+            txt = f"Verliert klar schlechtere Stellungen oft ({res['saved']}/{res['games']} gehalten) – bei Vorteil ruhig verwerten."
+            ev = [f_rs] if f_rs else []
+        elif sk["endgame"] <= 40:
+            txt = f"Anfällig im Endspiel (Endspiel-Score {round(sk['endgame'])}) – Abwicklung in vereinfachte Stellungen suchen."
+            ev = [f_err] if f_err else []
+        else:
+            txt = f"Im Endspiel belastbar (Endspiel-Score {round(sk['endgame'])}) – Damen lieber auf dem Brett halten."
+            ev = [f_err] if f_err else []
+        bullets.append({"label": "Druck & Endspiel", "text": txt, "evidence": ev})
+    return bullets[:3]
+
+
+def compact_plan_section(b: dict | None, d: dict) -> str:
+    """Kompakter KI-Matchplan direkt unter dem Spielerprofil: maximal 3 Stichpunkte je Farbe."""
+    sides = tuple((d.get("mode") or {}).get("sides") or ("as_white", "as_black"))
+    is_auto = False
+    cards = []
+    for side in sides:
+        sp = (b or {}).get(side) or {}
+        if sp.get("bullets"):
+            bullets = sp["bullets"][:3]
+        elif sp.get("opening") or sp.get("plan") or sp.get("avoid"):
+            bullets = _compact_bullets_from_legacy(sp)
+        else:
+            bullets = _auto_bullets(d, side)
+            if bullets:
+                is_auto = True
+        if not bullets:
+            continue
+        is_w = side == "as_white"
+        pip = "w" if is_w else "b"
+        title = "Ich habe Weiß" if is_w else "Ich habe Schwarz"
+        sub = "gegen sein Schwarz" if is_w else "gegen sein Weiß"
+        dim_cls = "is-against-b" if is_w else "is-against-w"
+        items = []
+        for bl in bullets[:3]:
+            lbl = f'<strong>{e(bl["label"])}:</strong> ' if bl.get("label") else ""
+            ev = ev_buttons(bl.get("evidence"))
+            items.append(f'<li class="cb-planbullet"><span>{lbl}{e(bl.get("text", ""))}{ev}</span></li>')
+        cards.append(
+            f'<article class="cb-plan-card cb-plan-card--{pip} {dim_cls}">'
+            f'<div class="cb-plan-card__head"><span class="cb-colorpip cb-colorpip--{pip}"></span>'
+            f'<span>{title}</span><span class="tb-meta">· {sub}</span></div>'
+            f'<ul class="cb-planbullets">{"".join(items)}</ul>'
+            f'</article>'
+        )
+    if not cards:
+        return ""
+    badge = '<span class="tb-badge tb-badge--secondary">Auto-Kurzplan</span>' if is_auto else ""
+    cls = "cb-twocol" if len(cards) > 1 else ""
+    inner = f'<div class="{cls}">{"".join(cards)}</div>' if cls else cards[0]
+    return section("plan", "Matchplan", inner, badge)
+
+
 def render_player(pdir: Path, with_me: bool = True) -> Path:
     """Report einer Stufe aus ihrem Datenordner (scout/, briefing[_ich-weiss]/, research/); der Report liegt im
     Spielerordner darueber. Die Stufe steht in dossier.mode."""
@@ -871,28 +837,24 @@ def render_player(pdir: Path, with_me: bool = True) -> Path:
         return render_scout(pdir, d)
     b = read_json(P.file(pdir, P.MATCHPLAN))
     viewer = read_json(pdir / "viewer.json", {})
-    checks = {c["id"]: c for c in read_json(pdir / "engine_checks.json", []) or []}
-    from ..profile import corridor, load_me
-    me = load_me(pdir) if with_me else None
-    mine = corridor(d, me) if me and d.get("profile") else None
+    dna, _ = _get_dna(d)
+    dna_view = "both"
+    if dna:
+        has_w, has_b = not dna["white"].get("empty"), not dna["black"].get("empty")
+        dna_view = "both" if (has_w and has_b) else ("white" if has_w else "black")
     sections = [
-        ("profil", "Profil", profile_section(d, b, mine)),
-        ("kern", "Auf einen Blick", keys_section(b)),
-        ("plan", "Matchplan", plan_section(b, d, checks, mine)),
+        ("profil", "Spielerprofil", profile_section(d)),
+        ("plan", "Matchplan", compact_plan_section(b, d)),
         ("eroeffnungen", "Eröffnungen", openings_section(d)),
         ("partien", "Partien", games_section(d, viewer)),
-        ("phasen", "Phasen", phases_section(d)),
-        ("stellungen", "Schlüsselstellungen", moments_section(d, b)),
-        ("zeit", "Bedenkzeit", time_section(d, viewer)),
-        ("form", "Form", form_section(d)),
-        ("kennzahlen", "Kennzahlen", facts_section(d)),
+        ("phasen", "Spielphasen & Fehlerbild", phases_numbers_section(d)),
     ]
     root = P.player_root(pdir)
     if mode == "briefing":
         m = d["mode"]
         out = page(d, b, sections, payload_for(pdir, d, viewer, with_me), f"Briefing {d['identity']['display']} ({m['label']})",
-                   P.report_path(root, "briefing", m.get("color")), "chess-opponent-briefing-medium")
+                   P.report_path(root, "briefing", m.get("color")), "chess-opponent-briefing-medium", dna_view=dna_view)
         P.legacy_report(root, m.get("color")).unlink(missing_ok=True)
         return out
     return page(d, b, sections, payload_for(pdir, d, viewer, with_me), f"Recherche {d['identity']['display']}",
-                P.report_path(root, "research"))
+                P.report_path(root, "research"), dna_view=dna_view)

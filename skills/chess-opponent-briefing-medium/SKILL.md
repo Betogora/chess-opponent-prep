@@ -17,10 +17,10 @@ research-deep später wiederverwendet.
 | # | Schritt | Fertig, wenn |
 |---|---|---|
 | 1 | Farbe erfragen, falls nicht genannt („Welche Farbe hast du – oder beide?“) | Farbe steht fest oder „beide“ |
-| 2 | `python briefing.py brief "<Eingabe>" --color white\|black\|both` | „fertig: …html“ und „Zeiten: …“ |
+| 2 | `python briefing.py brief "<Eingabe>" --color white\|black\|both -q [--llm-plan]` | „fertig: …html“ und „Zeiten: …“ |
 | 3 | ChessBase-PGN beschaffen, nur wenn gemeldet (wie [scout-fast](../chess-opponent-scout-fast/SKILL.md#chessbase-pgn-beschaffen)), dann Schritt 2 erneut | Partien da |
 | 4 | Datengrundlage prüfen: < 5 analysierte Partien → kein Matchplan, Nutzer informieren, scout-HTML genügt | – |
-| 5 | `dossier.md` im Datenordner lesen, `matchplan.json` dort schreiben – **nur** `as_white` (Nutzer hat Weiß) bzw. `as_black`; bei `both` beide Seiten | Datei da |
+| 5 | **Stufe B (token-minimal):** Mit `.env`-Key erledigt `--llm-plan` bzw. `python briefing.py plan <slug>/briefing[_ich-weiss]`; ohne Key die kompakte `dossier.md` lesen und `matchplan.json` in einem Zug schreiben – **nur** `as_white` bzw. `as_black`, bei `both` beide Seiten | Datei da |
 | 6 | `python briefing.py validate <slug>/briefing_ich-weiss` und `python briefing.py render <slug>/briefing_ich-weiss` (beide Farben: `<slug>/briefing`) | „✓ Matchplan gültig“, HTML |
 | 7 | Bericht: Pfad, analysierte/alle Partien, Zeiten, drei Kernpunkte | – |
 
@@ -32,14 +32,13 @@ Theorie-Empfehlungen prüfen: `python briefing.py line <slug>/briefing_ich-weiss
 bzw. `--scope white`.
 
 ## Matchplan kurz halten
-Schema und Stil wie research-deep ([matchplan-schema.md](../chess-opponent-research-deep/references/matchplan-schema.md),
-[writing-guide.md](../chess-opponent-research-deep/references/writing-guide.md)), aber nur eine Seite:
-`headline`, `profile_summary` (falls Profil), `summary` (3), die eine Seite mit `goal`, 1–3 Eröffnungskarten,
-3–5 Plan-Schritten (Pflicht: Mittelspiel, Zeit, Abwicklung/Endspiel), `avoid` 1–2, `watch` 2–3, `moments`.
+Kompakt-Format ([matchplan-schema.md](../chess-opponent-research-deep/references/matchplan-schema.md),
+[writing-guide.md](../chess-opponent-research-deep/references/writing-guide.md)): je Farbe des Nutzers (`as_white` bzw. `as_black`)
+maximal **3 kurze, konkrete Stichpunkte** in `bullets` (`label`, `text`, `evidence`).
 Kein `online`, keine zweite Farbe (der Validator lehnt sie ab).
 
-## Grenzen offen nennen (in `watch`)
-- Engine-Belege (Fehler, Phasen, Schlüsselstellungen, Profil) stammen aus höchstens 20 Partien, oft weniger:
-  Teil-Elo und Phasenwerte sind dann „dünn“.
+## Grenzen offen nennen
+- Engine-Belege (Fehler, Partiesegmente, Schach-DNA) stammen aus höchstens 20 Partien, oft weniger:
+  die Vertrauens-Ampel („Belastbar“ ≥ 20, „Tendenz“ 10–19, „Dünn“ < 10) zeigt die Stichprobengröße je Farbe.
 - Eröffnungsbaum und Linien-Scores kommen aus allen Partien seiner Farbe, ohne Lichess-Übertragungen (nur als Ersatz,
   wenn ChessBase zu wenige liefert) und ohne Online-Partien.

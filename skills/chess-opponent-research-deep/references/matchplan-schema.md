@@ -1,57 +1,33 @@
-# matchplan.json – Schema
+# matchplan.json – Kompakt-Schema (Standard)
+
+Für den Report unter dem **Schach-DNA (Prep)**-Spinnennetz nutzt `matchplan.json` das kompakte 3-Punkte-Format:
 
 ```jsonc
 {
-  "headline": "Ein Satz: Spielertyp + größter Hebel",              // Pflicht
-  "profile_summary": {                                             // Spielerprofil ganz oben (empfohlen)
-    "type": "Ein Satz: berechneter Typ in Worten, mit Zahl",
-    "lever": "Ein Satz: die Handlung, die daraus folgt",
-    "evidence": ["P2", "P4"]                                       // mind. ein P…
+  "as_white": {                     // ICH habe Weiß -> Belege nur scope black/all
+    "bullets": [                    // 1–3 konkrete Stichpunkte (Pflicht: label, text, evidence)
+      {"label": "Eröffnung", "text": "Konkrete Linie + Abweichung mit Zahl.", "evidence": ["F35", "F48"]},
+      {"label": "Mittelspiel", "text": "Konkreter Hebel im Mittelspiel mit Zahl.", "evidence": ["F14"]},
+      {"label": "Druck & Endspiel", "text": "Verwertung, Widerstand oder Uhrdruck.", "evidence": ["F19", "F20"]}
+    ]
   },
-  "summary": [                                                     // genau 3 Kernpunkte
-    {"title": "Kurz, als Aussage", "text": "1–2 Sätze mit Zahlen", "evidence": ["F16", "F19"]}
-  ],
-  "as_white": {                    // ICH habe Weiß  → Belege nur scope black/all
-    "goal": "Ein Satz: der Spielplan",
-    "online_goal": "optional: ein Satz aus Online-Sicht",           // nur mit Online-Account
-    "opening": [                   // 1–4 Karten, erste = Hauptweg
-      {"title": "Hauptweg: …", "line": "1.d4 Nf6 2.c4 …",           // legale SAN-Folge mit Zugnummern
-       "idea": "Was passiert, wo er abweicht, was dann",
-       "basis": "partien | theorie | beides",                        // Etikett im Report
-       "evidence": ["F34", "E1"],
-       "online": {"title": "Online: …", "line": "1.d4 Nf6 …", "idea": "…", "evidence": ["O11", "O15"]}},  // optional
-      {"online": {"title": "Online-Option: …", "line": "…", "idea": "…", "evidence": ["O24", "E7"]}}      // reine Online-Karte
-    ],
-    "plan": [                      // 4–6 Schritte, Reihenfolge = Partieverlauf; Pflicht: Mittelspiel, Zeit, Abwicklung|Endspiel;
-                                   // höchstens 1× Eröffnung (Details in den Karten). Im Report steht der Plan vor den Karten.
-      {"phase": "Eröffnung | Mittelspiel | Abwicklung | Endspiel | Zeit | Praxis | Psychologie",
-       "do": "Handlung, max. 220 Zeichen",
-       "why": "Begründung mit Zahlen + Stichprobe, max. 360 Zeichen",
-       "evidence": ["F19", "F51"],
-       "online": {"do": "…", "why": "…", "evidence": ["O11"]}}       // optional, direkt unter dem Schritt
-    ],
-    "avoid": [{"text": "Was ich NICHT tun soll", "evidence": ["F20"],
-               "online": {"text": "…", "evidence": ["O25"]}}]        // optional
-  },
-  "as_black": { "…": "gleiches Schema; Belege nur scope white/all" },
-  "watch": [{"text": "Gegenargumente, Datenlage, Stärken des Gegners", "evidence": ["F2"]}],
-  "moments": {"K1": "Ein Satz Lehre zur Schlüsselstellung (Widerlegung aus dem Beleg zitieren)"},
-  "caveats": []   // entfällt: wird nicht mehr angezeigt; Datenlage gehört in "watch" (Plaketten im Kopf kommen vom Programm)
+  "as_black": {                     // ICH habe Schwarz -> Belege nur scope white/all
+    "bullets": [
+      {"label": "Eröffnung", "text": "...", "evidence": ["F24"]},
+      {"label": "Mittelspiel", "text": "...", "evidence": ["F3"]},
+      {"label": "Druck & Endspiel", "text": "...", "evidence": ["F8", "F9"]}
+    ]
+  }
 }
 ```
 
-Beleg-IDs: `F…` aus `dossier.json`/`dossier.md`, `E…` aus `python briefing.py line`, `O…` aus dem Online-Abschnitt,
-`P…` Spielerprofil (farbunabhängig), `M…` Abgleich mit dem Eigenprofil (nur mit `me.json`; Annahmen des Nutzers).
-`K…` sind die Schlüsselstellungen; ihr Beleg ist das jeweils zugehörige `F…`.
+Optional darf jeder Stichpunkt ein Feld `"online": {"text": "...", "evidence": ["O..."]}` enthalten (nur wenn ein Online-Account mit Konfidenz ≥ 50 % übernommen wurde).
 
-Regeln, die `validate` erzwingt:
+Beleg-IDs: `F…` Turnier, `E…` Engine-Prüfung (`briefing.py line`), `O…` Online, `P…` Schach-DNA-Profil, `M…` Eigenprofil (`me.json`).
+
+Regeln, die `validate.py` erzwingt:
+- Maximal 3 `bullets` je Farbe (`as_white` / `as_black`).
+- Perspektive gilt strikt (`as_white` nur `black`/`all`, `as_black` nur `white`/`all`).
 - Turnier-Felder zitieren keine `O…`; `online`-Felder zitieren nur `O…`/`E…`.
-- `online`-Felder nur, wenn ein Account mit Konfidenz ≥ 50 % übernommen wurde.
-- Perspektive gilt für beide Quellen (scope black/all bei `as_white`, white/all bei `as_black`).
-- Höchstens 2 Plan-Schritte je Farbe zitieren `M…`; `online`-Felder zitieren nie `P…`/`M…`.
-
-## Stufe briefing-medium
-Gleiches Schema, aber nur die Seite des Nutzers (`as_white` **oder** `as_black`, steht in `dossier.mode.sides`).
-Die andere Seite und `online`-Felder lehnt der Validator ab; 3 Plan-Schritte genügen (`mode.min_plan_steps`).
-Datei: `output/players/<slug>/briefing_ich-weiss/matchplan.json` bzw. `briefing_ich-schwarz/`, bei beiden Farben `briefing/`.
-research-deep: `output/players/<slug>/research/matchplan.json`.
+- In `briefing-medium` darf nur die festgelegte Seite (`dossier.mode.sides`) vorhanden sein.
+- Das ältere ausführliche Schema (`headline`, `summary`, `opening`, `plan`, `avoid`) wird weiterhin für Rückwärtskompatibilität validiert und im Report auf maximal 3 Stichpunkte verdichtet.

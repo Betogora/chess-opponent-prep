@@ -35,6 +35,9 @@ def _texts(b: dict):
         p = b.get(side) or {}
         yield f"{side}.goal", p.get("goal", "")
         yield f"{side}.online_goal", p.get("online_goal", "")
+        for i, bl in enumerate(p.get("bullets") or []):
+            yield f"{side}.bullets[{i}]", (bl.get("label", "") + " " + bl.get("text", "")).strip()
+            yield f"{side}.bullets[{i}].online", (bl.get("online") or {}).get("text", "")
         for i, o in enumerate(p.get("opening", [])):
             yield f"{side}.opening[{i}]", o.get("idea", "")
             yield f"{side}.opening[{i}].online", (o.get("online") or {}).get("idea", "")
@@ -107,11 +110,18 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
     mode = d.get("mode") or {}
     sides = tuple(mode.get("sides") or ("as_white", "as_black"))
     min_steps = mode.get("min_plan_steps", 4)
-    for key in ("headline", "summary", *sides):
-        if not b.get(key):
-            P.append(f"Pflichtfeld fehlt: {key}")
-    if len(b.get("summary", [])) not in (2, 3, 4):
-        W.append("summary sollte 3 Kernpunkte haben.")
+    # Kompakt-Schema (max. 3 Stichpunkte je Farbe) vs. Legacy-Schema
+    is_compact = any((b.get(s) or {}).get("bullets") is not None for s in ("as_white", "as_black"))
+    if is_compact:
+        for key in sides:
+            if not b.get(key):
+                P.append(f"Pflichtfeld fehlt: {key}")
+    else:
+        for key in ("headline", "summary", *sides):
+            if not b.get(key):
+                P.append(f"Pflichtfeld fehlt: {key}")
+        if len(b.get("summary", [])) not in (2, 3, 4):
+            W.append("summary sollte 3 Kernpunkte haben.")
     if len(" ".join(b.get("caveats") or [])) > MAX_CAVEAT:
         W.append(f"caveats: zusammen höchstens {MAX_CAVEAT} Zeichen (eine Zeile im Report).")
 
@@ -132,6 +142,40 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
             elif allowed and facts[i]["scope"] not in allowed:
                 P.append(f"{where}: Perspektivfehler – {i} beschreibt ihn mit "
                          f"{'Weiß' if facts[i]['scope'] == 'white' else 'Schwarz'}, passt nicht zu diesem Plan.")
+
+    if is_compact:
+        for side, allowed in (("as_white", {"black", "all"}), ("as_black", {"white", "all"})):
+            if side not in sides:
+                if b.get(side):
+                    P.append(f"{side}: diese Stufe gilt nur für {', '.join(sides)} (die Farbe steht fest)")
+                continue
+            p = b.get(side) or {}
+            bullets = p.get("bullets")
+            if not isinstance(bullets, list) or not bullets:
+                P.append(f"{side}.bullets fehlt (1–3 Stichpunkte)")
+                continue
+            if len(bullets) > 3:
+                P.append(f"{side}.bullets: höchstens 3 Stichpunkte erlaubt (gefunden: {len(bullets)})")
+            has_online = any(bl.get("online") for bl in bullets)
+            if has_online and not online_active:
+                P.append(f"{side}: Online-Felder ohne übernommenen Online-Account (Konfidenz < 50 %)")
+            for i, bl in enumerate(bullets):
+                if not (bl.get("text") or "").strip():
+                    P.append(f"{side}.bullets[{i}]: 'text' fehlt")
+                check_ev(f"{side}.bullets[{i}]", bl.get("evidence"), allowed)
+                if bl.get("online"):
+                    if not (bl["online"].get("text") or "").strip():
+                        P.append(f"{side}.bullets[{i}].online: 'text' fehlt")
+                    check_ev(f"{side}.bullets[{i}].online", bl["online"].get("evidence"), allowed, online=True)
+        for where, text in _texts(b):
+            low = text.lower()
+            for s in SLOP:
+                if s in low:
+                    W.append(f"{where}: Floskel „{s}“")
+            missing = [n for n in _numbers(text) if n not in fact_nums]
+            if missing:
+                W.append(f"{where}: Zahl(en) ohne Beleg im Dossier: {', '.join(sorted(missing))}")
+        return P, W
 
     for i, s in enumerate(b.get("summary", [])):
         check_ev(f"summary[{i}]", s.get("evidence"), None)

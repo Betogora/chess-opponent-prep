@@ -121,9 +121,6 @@ def run_result(inp: str, color: str, n_games: int = 20, budget: float = 300, dep
     write_json_atomic(out / "dossier.json", d)
     log(f"-- fertig: {html}")
     log(f"   Zeiten: {tm.report()}")
-    slug = f"{ident.slug}/{out.name}"
-    log(f"   Nächster Schritt: {out / P.MATCHPLAN} nur mit {' und '.join(f'`{s}`' for s in sides)} schreiben "
-        f"(siehe {P.AGENT_BRIEF}), dann `python briefing.py validate {slug}` und `python briefing.py render {slug}`")
     return dict(res, rc=0, html=str(html), timing=tm.steps, games=len(col), analysed=len(analysed),
                 data_dir=str(out))
 
@@ -139,7 +136,8 @@ def _brief_header(path, d, sides, n_an, n_all) -> None:
             f"- Engine-Belege (Fehler, Phasen, Schlüsselstellungen, Profil) stammen aus den {n_an} jüngsten Partien "
             f"(je Farbe höchstens {m['n_games'] if len(sides) == 1 else m['n_games'] // 2}); Eröffnungsbaum, Linien-Belege "
             f"und Partienliste aus allen {n_all} Partien.",
-            "- Kurz halten: headline, profile_summary (falls Profil), summary (3), "
-            f"{which} mit goal, 1–3 Eröffnungskarten, 3–5 Plan-Schritten, avoid (1–2), watch (2–3), moments.",
+            "- Kompakt-Matchplan: "
+            f"{which} mit jeweils maximal 3 kurzen, belegten Stichpunkten in `bullets` "
+            "(z. B. `Eröffnung`, `Mittelspiel`, `Druck & Endspiel`).",
             "- Kein Online-Feld. Theorie-Empfehlungen mit `line` prüfen.", "", ""]
     path.write_text("\n".join(head) + path.read_text(encoding="utf-8"), encoding="utf-8")

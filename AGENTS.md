@@ -39,11 +39,19 @@ Python ≥ 3.12, Windows/macOS/Linux. Kein Login, kein API-Schlüssel.
 | `python briefing.py line <ordner> "<SAN>" --scope white\|black` | briefing, research | Eröffnungslinie mit Stockfish prüfen → Beleg E… |
 | `python briefing.py validate <ordner> [--restamp]` | briefing, research | Matchplan (`matchplan.json`) prüfen |
 | `python briefing.py render <ordner> [...]` | alle | HTML erzeugen |
-| `python briefing.py course-add …`, `calibrate`, `pack`, `migrate` | Pflege | Kurs-Bibliothek, Vergleichskurven, Weitergabe-Zip, alte Namen umstellen |
+| `python briefing.py plan <ordner> [...] [--fallback-auto]` | briefing, research | Stufe B: `matchplan.json` per Single-Shot-API aus kompakter `dossier.md` erzeugen |
+| `python briefing.py course-add …`, `pack`, `migrate` | Pflege | Kurs-Bibliothek, Weitergabe-Zip, alte Namen umstellen |
 
 `<ordner>` = `<slug>` (research-deep, Daten in `<slug>/research/`), `<slug>/briefing` (briefing-medium, beide Farben)
 bzw. `<slug>/briefing_ich-weiss` / `<slug>/briefing_ich-schwarz`, `<slug>/scout` (scout-fast). `prep.py` = Kurzname für
 `briefing.py`. Farbe im Namen nur, wenn sie den Inhalt einschränkt: `ich-weiss` = **du** hast Weiß.
+
+## Token-Minimierung (Stufe B – Standard)
+- Rechenbefehle (`scout`, `brief`, `prepare`, `team`, `plan`) mit `-q` starten, damit Fortschrittszeilen den Kontext nicht aufblähen.
+- `dossier.md` wird automatisch als verlustfreies Kompakt-Brief erzeugt (alle Belege `F…`/`O…`/`P…`/`M…` + Schach-DNA-Scores, aber ohne redundante Doppelblöcke und lange 1-Partien-Baumblätter).
+- Matchplan-Erstellung:
+  1. Mit API-Key in `.env`: `python briefing.py plan <ordner>` (oder `--llm-plan` direkt bei `brief`/`prepare`/`team`) – zustandsloser Einzelaufruf mit Validierung, max. 1 Reparatur-Call und Fallback auf `Auto-Kurzplan`.
+  2. Ohne `.env`-Key im lokalen Agenten: `dossier.md` direkt auswerten und alle `matchplan.json` gebündelt in einem Turn schreiben (bei größeren Runden optional über einen isolierten `flash`-Subagenten ohne Chat-Historie).
 
 ## Regeln für Agenten
 - Nur über `briefing.py` rechnen; keine Zahlen selbst erfinden. Jede Zahl im Matchplan braucht eine Beleg-ID.
@@ -54,6 +62,7 @@ bzw. `<slug>/briefing_ich-weiss` / `<slug>/briefing_ich-schwarz`, `<slug>/scout`
   zweite Farbe. Wer mehr will, startet die nächste Stufe.
 - Nach Code-Änderungen: `python briefing.py selftest` muss OK sein.
 
-## Aufbau
-Siehe [skills/chess-opponent-research-deep/references/architecture.md](skills/chess-opponent-research-deep/references/architecture.md).
+## Aufbau & Methodik
+- Architektur: [skills/chess-opponent-research-deep/references/architecture.md](skills/chess-opponent-research-deep/references/architecture.md)
+- Schach-DNA (Prep) Methodenreferenz (1 Seite DIN A4): [docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf](docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf)
 Private Daten liegen in `output/`, `cache/`, `pgn/`, `.env`, `me.json` und gehören nicht in Weitergaben.

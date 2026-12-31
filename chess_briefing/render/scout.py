@@ -1,41 +1,48 @@
-"""Steckbrief der Stufe scout-fast: gleiche Bausteine und Optik wie der research-Report, ohne Engine-Abschnitte."""
+"""Steckbrief der Stufe scout-fast (ohne Engine): exakt dieselben 3 Abschnitte wie der Hauptreport."""
 from __future__ import annotations
 
 from pathlib import Path
 
 from .. import paths as P
 from ..util import read_json
-from .html import (COL, e, ev_buttons, form_section, games_section, keys_section, openings_section, page, payload_for,
-                   pct, section, stat, wdl_bar)
+from .html import COL, e, ev_buttons, games_section, openings_section, page, payload_for, pct, section, stat, wdl_bar
 
 
-def results_section(d: dict, order: list[str]) -> str:
-    cols = []
+def scout_profile_section(d: dict, order: list[str]) -> str:
+    """Kompaktes Spielerprofil ohne Engine: Ergebnisse + wichtigste Linien je Farbe."""
+    cards = []
     for col in order:
         c = d["color_stats"][col]
         if not c["games"]:
             continue
-        tiles = "".join([stat("Partien", str(c["games"])), stat("Score", pct(c["score_pct"])),
-                         stat("Ø Elo Gegner", e(c["avg_opp_elo"] or "–")), stat("Performance", e(c["performance"] or "–"))])
-        cols.append(f'<div class="cb-figure"><div class="cb-colhead"><span class="cb-colorpip cb-colorpip--{col[0]}"></span>'
-                    f'Er hat {COL[col]}</div>{wdl_bar(c["w"], c["d"], c["l"])}<div class="cb-tiles">{tiles}</div></div>')
-    return section("ergebnisse", "Ergebnisse", f'<div class="cb-twocol">{"".join(cols)}</div>') if cols else ""
-
-
-def repertoire_section(d: dict, order: list[str]) -> str:
-    """Seine häufigsten Linien je Farbe mit Anzahl und Score (Farbe der anstehenden Partie zuerst)."""
-    blocks = []
-    for col in order:
+        tiles = "".join([
+            stat("Partien", str(c["games"])),
+            stat("Score", pct(c["score_pct"])),
+            stat("Ø Elo Gegner", e(c["avg_opp_elo"] or "–")),
+            stat("Performance", e(c["performance"] or "–")),
+        ])
+        lines = d["repertoire"].get(f"{col}_lines", [])[:4]
         rows = "".join(
-            f'<tr><td><span class="cb-line">{e(x["line"])}</span><div class="tb-meta">{e(x["eco"])} {e(x["name"])}</div></td>'
-            f'<td class="num">{x["n"]}</td><td class="num">{pct(x["score_pct"])}</td><td>{ev_buttons([x["fact"]])}</td></tr>'
-            for x in d["repertoire"].get(f"{col}_lines", []))
-        if rows:
-            blocks.append(f'<div><h3 class="cb-sub"><span class="cb-colorpip cb-colorpip--{col[0]}"></span> Er hat {COL[col]}</h3>'
-                          f'<div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Linie</th>'
-                          f'<th class="num">Partien</th><th class="num">Score</th><th></th></tr></thead><tbody>{rows}</tbody>'
-                          f'</table></div></div>')
-    return section("repertoire", "Repertoire", "".join(blocks)) if blocks else ""
+            f'<tr><td><span class="cb-line">{e(x["line"])}</span>'
+            f'<div class="tb-meta">{e(x["eco"])} {e(x["name"])}</div></td>'
+            f'<td class="num">{x["n"]}×</td><td class="num">{pct(x["score_pct"])}</td>'
+            f'<td>{ev_buttons([x["fact"]])}</td></tr>'
+            for x in lines
+        )
+        rep_tbl = (
+            f'<div class="tb-table-wrap"><table class="tb-table cb-table"><thead><tr><th>Häufigste Linien</th>'
+            f'<th class="num">n</th><th class="num">Score</th><th></th></tr></thead><tbody>{rows}</tbody></table></div>'
+            if rows else ""
+        )
+        cards.append(
+            f'<div class="cb-figure"><div class="cb-colhead"><span class="cb-colorpip cb-colorpip--{col[0]}"></span>'
+            f'Er hat {COL[col]}</div>{wdl_bar(c["w"], c["d"], c["l"])}<div class="cb-tiles">{tiles}</div>{rep_tbl}</div>'
+        )
+    if not cards:
+        return ""
+    note = ('<p class="cb-note">Schnellcheck ohne Engine: für das Schach-DNA-Spinnennetz sowie Spielphasen- und '
+            'Fehlerwerte bitte <code>brief</code> oder <code>prepare</code> ausführen.</p>')
+    return section("profil", "Spielerprofil", f'<div class="cb-twocol">{"".join(cards)}</div>{note}')
 
 
 def render_scout(pdir: Path, d: dict) -> Path:
@@ -44,12 +51,9 @@ def render_scout(pdir: Path, d: dict) -> Path:
     opp = d["mode"]["opponent_color"]          # None = beide Farben gleichrangig
     order = [opp, "white" if opp == "black" else "black"] if opp else ["white", "black"]
     sections = [
-        ("kern", "Auf einen Blick", keys_section(b)),
+        ("profil", "Spielerprofil", scout_profile_section(d, order)),
         ("eroeffnungen", "Eröffnungen", openings_section(d)),
-        ("repertoire", "Repertoire", repertoire_section(d, order)),
         ("partien", "Partien", games_section(d, viewer)),
-        ("ergebnisse", "Ergebnisse", results_section(d, order)),
-        ("form", "Form", form_section(d)),
     ]
     return page(d, b, sections, payload_for(pdir, d, viewer, with_me=False), f"Steckbrief {d['identity']['display']}",
                 P.report_path(P.player_root(pdir), "scout"), "chess-opponent-scout-fast")

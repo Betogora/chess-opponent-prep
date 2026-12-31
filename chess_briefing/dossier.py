@@ -278,8 +278,13 @@ def _game_summary(g, a) -> dict:
     }
 
 
-def write_brief(dossier: dict, path, mine: dict | None = None) -> None:
-    """Kompakter Schreib-Brief fuer das Sprachmodell (Skill-Schritt 'Matchplan schreiben')."""
+def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True) -> None:
+    """Kompakter Schreib-Brief fuer das Sprachmodell (Skill-Schritt 'Matchplan schreiben').
+
+    slim=True (Standard, Stufe B): behaelt alle F-/O-/P-/M-Belege (inkl. K-Schluesselstellungen
+    und Eroeffnungsabweichungen) sowie alle 6 Schach-DNA-Scores vollstaendig, entfernt aber
+    redundante Doppelbloecke und lange 1-Partien-Blaetter des ASCII-Eroeffnungsbaums.
+    """
     d = dossier
     idt = d["identity"]
     L = [f"# Dossier {idt['display']}", ""]
@@ -296,15 +301,33 @@ def write_brief(dossier: dict, path, mine: dict | None = None) -> None:
     for f in d["facts"]:
         L.append(f"- **{f['id']}** [{f['scope']}/{f['topic']}] {f['text']}")
     prof = d.get("profile") or {}
-    if prof:
-        t = prof["type"]
-        L += ["", "## Spielerprofil (Belege P…, farbunabhängig)",
-              f"Berechneter Typ: **{t['name']}**" + (f" (≈ {t['hansen']})" if t.get("hansen") else "")
-              + (" – unsicher" if t.get("unsure") else "") + ". Schreibe dazu `profile_summary` (Typ-Satz + Hebel-Satz, "
-              "je 1 Satz, nur P…/F…-Belege). Vorliebe (Partie-Charakter) und Können (Teil-Elo scharf/ruhig) nicht vermischen; "
-              "Teil-Elo ist eine Schätzung mit Spanne, nie als exakte Zahl verkaufen."]
-        for f in prof.get("facts", []):
-            L.append(f"- **{f['id']}** [{f['topic']}] {f['text']}")
+    dna = prof.get("dna")
+    if dna and not dna.get("overall", {}).get("empty"):
+        L += ["", "## Schach-DNA-Profil (Weiß vs. Schwarz)"]
+        for col in ("white", "black"):
+            sub = dna[col]
+            if sub.get("empty"):
+                continue
+            pn, en = sub["phase_numbers"], sub["error_numbers"]
+            sk = ", ".join(f"{k} {v:.0f}" for k, v in sub["skills"].items())
+            ck = en["clock"]
+            clk_txt = (f"Zeitnot {ck['trouble_games']}/{ck['games']}"
+                       + (f" ({ck['ratio']:.2f}×)" if ck.get("ratio") is not None else "")) if ck["games"] else "ohne Uhr"
+            arch = sub["archetype"]
+            tend = (f", Tendenz: {arch['secondary_short']} ({arch['secondary_pct']:.0f} %)"
+                    if arch.get("secondary_short") and arch.get("secondary_pct") is not None else "")
+            L.append(f"- **Gegner mit {COL[col]}** ({sub['n_analysed']} Partien): "
+                     f"{arch['primary_name']} ({arch['primary_pct']:.0f} %{tend}); "
+                     f"Scores [{sk}]; OoB {pn.get('oob_factor')}×; "
+                     f"ACPL {en['acpl_overall']}, Acc {en['accuracy_overall']} %, {en['errors_per_100']}/100; "
+                     f"Verwertung {en['conversion']['won']}/{en['conversion']['games']}, "
+                     f"Zähigkeit {en['resilience']['saved']}/{en['resilience']['games']}; {clk_txt}.")
+        L += ["", "## Kompakt-Matchplan-Format (matchplan.json)",
+              "- Je Seite (`as_white` = ich habe Weiß / gegen sein Schwarz; `as_black` = ich habe Schwarz / gegen sein Weiß) "
+              "genau **3 kurze, konkrete Stichpunkte** in `bullets`:",
+              '  `{"as_white": {"bullets": [{"label": "Eröffnung", "text": "...", "evidence": ["F..."]}]}, "as_black": {"bullets": [...]}}`',
+              "- Zahlenregel: Jede Zahl > 10 und jede Dezimalzahl im Text MUSS exakt im zitierten Beleg vorkommen.",
+              "- Stilregel: Aktiv & konkret, kein Fettdruck, keine Ausrufezeichen, keine Floskeln (nicht: grundsätzlich, durchaus, spannend, es ist wichtig, im Auge behalten, nicht unterschätzen, vielseitig, unter Druck setzen)."]
     if mine:
         L += ["", "## Abgleich mit dir (Belege M…, aus me.json – Annahmen des Nutzers, nicht gemessen)",
               f"Zielkorridor: **{mine['label']}** (Stufe {mine['target']}/5). Moderat einarbeiten: höchstens "
@@ -312,39 +335,87 @@ def write_brief(dossier: dict, path, mine: dict | None = None) -> None:
               "Die Eröffnungskarte, die das Repertoire des Nutzers trifft, zuerst nennen."]
         for f in mine["facts"]:
             L.append(f"- **{f['id']}** [{f['scope']}/{f['topic']}] {f['text']}")
-    L += ["", "## Eröffnungsbäume (Gegner-Sicht, Score = seine Punkte)"]
-    for col in ("white", "black"):
-        L.append(f"### Gegner mit {COL[col]}")
-        nodes = d["trees"][col]["nodes"]
-        def rec(path, depth):
-            if path not in nodes:  # keine Partien mit dieser Farbe
-                return
-            nd = nodes[path]
-            for c in nd["children"]:
-                cn = nodes[c["path"]]
-                ev = f"{cn['eval'] / 100:+.2f}" if cn["eval"] is not None else "?"
-                L.append("  " * depth + f"- {_numbered(c['path']).split()[-1] if depth else _numbered(c['path'])} "
-                         f"({cn['n']}×, {_n(cn['score_pct'], ' %')}, Eval {ev}{', ' + cn['name'] if cn['name'] and cn['name'] != nd['name'] else ''})")
-                if depth < 13:
-                    rec(c["path"], depth + 1)
-        rec("", 0)
-    L += ["", "## Schlüsselstellungen (je Partie höchstens 2; entscheidend = Erwartungswert kam danach nicht mehr zurück)"]
-    for k in d["key_moments"]:
-        L.append(f"- **{k['id']}** {k['white']} – {k['black']} {k['date'] or 'ohne Datum'}: Zug {k['move_no']} {k['san']} "
-                 f"({k['level']}, {k['phase']}{', entscheidend' if k.get('decisive') else ''}), besser {k['best_san']} (PV {' '.join(k['pv'])}); "
-                 f"exp {k['exp_before']:.2f}→{k['exp_after']:.2f}; FEN `{k['fen']}`")
-    L += ["", "## Erste Eröffnungsungenauigkeiten"]
-    for dv in d["deviations"]:
-        L.append(f"- {dv['fact']}: {dv['line']} (besser {dv['best']}) – {dv['opening']}")
-    if d.get("team"):
-        L += ["", "## Mannschaftskämpfe (letzte)"]
-        for r in d["team"]["recent"]:
-            L.append(f"- {r['season']} R{r['round']} Brett {r['board']} {COL[r['color']]} vs {r['opponent']} "
-                     f"({r['opponent_dwz']}, {r['opponent_team']}): {r['result']}")
+    if slim:
+        L += ["", "## Eröffnungs-Stammbaum (wiederkehrende Linien)"]
+        for col in ("white", "black"):
+            nodes = ((d.get("trees") or {}).get(col) or {}).get("nodes") or {}
+            if "" not in nodes:
+                continue
+            L.append(f"### Gegner mit {COL[col]}")
+            lines: list[str] = []
+
+            def rec_slim(path: str, depth: int) -> None:
+                if len(lines) >= 18 or path not in nodes:
+                    return
+                nd = nodes[path]
+                for c in nd.get("children") or []:
+                    if len(lines) >= 18:
+                        return
+                    cn = nodes.get(c["path"])
+                    if not cn or cn.get("n", 0) < 2:
+                        continue
+                    ev = f"{cn['eval'] / 100:+.2f}" if cn.get("eval") is not None else "?"
+                    lbl = _numbered(c["path"]).split()[-1] if depth else _numbered(c["path"])
+                    nm = f", {cn['name']}" if cn.get("name") and cn.get("name") != nd.get("name") else ""
+                    lines.append("  " * depth + f"- {lbl} ({cn['n']}×, {_n(cn.get('score_pct'), ' %')}, Eval {ev}{nm})")
+                    if depth < 7:
+                        rec_slim(c["path"], depth + 1)
+
+            rec_slim("", 0)
+            if len(lines) < 2:
+                lines = []
+                root = nodes[""]
+                for c in (root.get("children") or [])[:4]:
+                    cn = nodes.get(c["path"])
+                    if not cn:
+                        continue
+                    ev = f"{cn['eval'] / 100:+.2f}" if cn.get("eval") is not None else "?"
+                    nm = f", {cn['name']}" if cn.get("name") else ""
+                    lines.append(f"- {_numbered(c['path'])} ({cn['n']}×, {_n(cn.get('score_pct'), ' %')}, Eval {ev}{nm})")
+                    for c2 in (cn.get("children") or [])[:2]:
+                        cn2 = nodes.get(c2["path"])
+                        if not cn2:
+                            continue
+                        ev2 = f"{cn2['eval'] / 100:+.2f}" if cn2.get("eval") is not None else "?"
+                        lines.append(f"  - {_numbered(c2['path']).split()[-1]} ({cn2['n']}×, {_n(cn2.get('score_pct'), ' %')}, Eval {ev2})")
+            L += lines
+    else:
+        L += ["", "## Eröffnungsbäume (Gegner-Sicht, Score = seine Punkte)"]
+        for col in ("white", "black"):
+            L.append(f"### Gegner mit {COL[col]}")
+            nodes = d["trees"][col]["nodes"]
+
+            def rec(path, depth):
+                if path not in nodes:  # keine Partien mit dieser Farbe
+                    return
+                nd = nodes[path]
+                for c in nd["children"]:
+                    cn = nodes[c["path"]]
+                    ev = f"{cn['eval'] / 100:+.2f}" if cn["eval"] is not None else "?"
+                    L.append("  " * depth + f"- {_numbered(c['path']).split()[-1] if depth else _numbered(c['path'])} "
+                             f"({cn['n']}×, {_n(cn['score_pct'], ' %')}, Eval {ev}{', ' + cn['name'] if cn['name'] and cn['name'] != nd['name'] else ''})")
+                    if depth < 13:
+                        rec(c["path"], depth + 1)
+
+            rec("", 0)
+        L += ["", "## Schlüsselstellungen (je Partie höchstens 2; entscheidend = Erwartungswert kam danach nicht mehr zurück)"]
+        for k in d["key_moments"]:
+            L.append(f"- **{k['id']}** {k['white']} – {k['black']} {k['date'] or 'ohne Datum'}: Zug {k['move_no']} {k['san']} "
+                     f"({k['level']}, {k['phase']}{', entscheidend' if k.get('decisive') else ''}), besser {k['best_san']} (PV {' '.join(k['pv'])}); "
+                     f"exp {k['exp_before']:.2f}→{k['exp_after']:.2f}; FEN `{k['fen']}`")
+        L += ["", "## Erste Eröffnungsungenauigkeiten"]
+        for dv in d["deviations"]:
+            L.append(f"- {dv['fact']}: {dv['line']} (besser {dv['best']}) – {dv['opening']}")
+        if d.get("team"):
+            L += ["", "## Mannschaftskämpfe (letzte)"]
+            for r in d["team"]["recent"]:
+                L.append(f"- {r['season']} R{r['round']} Brett {r['board']} {COL[r['color']]} vs {r['opponent']} "
+                         f"({r['opponent_dwz']}, {r['opponent_team']}): {r['result']}")
     onl = d.get("online") or {}
     acc = (onl.get("accounts") or {})
     L += ["", "## Online-Accounts"]
-    for c in acc.get("candidates", [])[:5]:
+    cand_limit = 3 if slim else 5
+    for c in acc.get("candidates", [])[:cand_limit]:
         L.append(f"- {c['platform']} **{c['username']}** – {round(c['confidence'] * 100)} % – " + "; ".join(c.get("reasons", [])))
     if not onl.get("active") and acc.get("ambiguous"):
         L.append(f"- Mehrdeutig: {len(acc['ambiguous'])} Kandidaten über 50 % ohne klaren Abstand, keiner übernommen. "
@@ -353,16 +424,17 @@ def write_brief(dossier: dict, path, mine: dict | None = None) -> None:
         L.append("- Kein Account mit Konfidenz >= 50 %: keine Online-Felder (`online`) in matchplan.json verwenden.")
     else:
         L += ["", "### Online-Regeln",
-              "- Online-Aussagen stehen NUR in den Feldern `online` (Eröffnungskarte, Plan-Schritt, Vermeiden, Ziel) und zitieren NUR O…-Belege.",
+              '- Online-Aussagen stehen NUR im optionalen Feld `bullets[i].online = {"text": "...", "evidence": ["O..."]}` und zitieren NUR O…/E…-Belege.',
               "- Turnier-Felder zitieren nie O…-Belege. Online-Partien sind meist Blitz/Schnell: Fehlerquoten/Zeit nicht übertragen.",
-              "- Perspektive gilt auch online: `as_white.*.online` nur O-Belege mit scope black/all, `as_black.*.online` nur white/all.",
+              "- Perspektive gilt auch online: `as_white.bullets[i].online` nur O-Belege mit scope black/all, `as_black.bullets[i].online` nur white/all.",
               "- Besonders wertvoll: Linien, die er online oft spielt, im Turnier aber (noch) nicht (Überraschungsgefahr), "
               "und Linien in beiden Welten (sicherste Prognose).", "", "### Online-Belege"]
         for f in onl.get("facts", []):
             L.append(f"- **{f['id']}** [{f['scope']}/{f['topic']}] {f['text']}")
-        L += ["", "### Abgleich Turnier/Online (bis Zug 3)"]
-        for r in onl.get("comparison", [])[:30]:
-            L.append(f"- {r['color']} {r['kind']}: {_numbered(r['path'])} – Turnier {r['otb']}×, online {r['online']}× ({r['online_score']} %)")
+        if not slim:
+            L += ["", "### Abgleich Turnier/Online (bis Zug 3)"]
+            for r in onl.get("comparison", [])[:30]:
+                L.append(f"- {r['color']} {r['kind']}: {_numbered(r['path'])} – Turnier {r['otb']}×, online {r['online']}× ({r['online_score']} %)")
         if onl.get("course_search"):
             L += ["", "### Chessable-Kurse zu seinen Eröffnungsfamilien (öffentliche Metadaten)"]
             for c in onl["course_search"]:
