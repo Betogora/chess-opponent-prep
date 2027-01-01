@@ -18,9 +18,6 @@ COL = {"white": "Weiß", "black": "Schwarz"}
 PLAT = {"lichess": "Lichess", "chesscom": "Chess.com"}
 
 ICON = {
-    "target": '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
-    "ban": '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
-    "alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
     "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
     "chev": '<path d="m6 9 6 6 6-6"/>',
     "first": '<path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/>',
@@ -52,7 +49,7 @@ def num(v, digits=1):
     return "–" if v is None else f"{v:.{digits}f}".replace(".", ",")
 
 
-# ---------------------------------------------------------------- Figuren-Sprite
+# --- Figuren-Sprite ---
 def piece_sprite() -> str:
     out = ['<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>']
     for sym, svg in chess.svg.PIECES.items():
@@ -62,7 +59,7 @@ def piece_sprite() -> str:
     return "".join(out)
 
 
-# ---------------------------------------------------------------- Helfer
+# --- Helfer ---
 def ev_buttons(ids) -> str:
     if not ids:
         return ""
@@ -78,26 +75,10 @@ def wdl_bar(w, d, l) -> str:
             f'<div class="cb-wdl__legend"><span>{w} S</span><span>{d} R</span><span>{l} N</span></div></div>')
 
 
-def stat(label, value, dot=None) -> str:
+def stat(label, value) -> str:
     """Kachel mit zwei Zeilen: Bezeichnung (mit Einheit) und groß der Wert."""
-    d = f'<span class="tb-dot" style="--c:{dot}"></span>' if dot else ""
-    return (f'<div class="tb-stat"><div class="tb-stat__label">{d}{e(label)}</div>'
+    return (f'<div class="tb-stat"><div class="tb-stat__label">{e(label)}</div>'
             f'<div class="tb-stat__value">{value}</div></div>')
-
-
-def fmt_eval(cp, mate=None) -> str:
-    """Engine-Bewertung aus Weiß-Sicht: +0.28, -1.30, #3."""
-    if mate is not None:
-        return f"#{mate}" if mate else "Matt"
-    return "–" if cp is None else f"{cp / 100:+.2f}".replace("-", "−")
-
-
-def eval_chip(cp, mate=None, title="Engine-Bewertung aus Sicht von Weiß") -> str:
-    """Engine-Bewertung als Chip (tb-chip): Icon + Zahl, ohne Beschriftung."""
-    if cp is None and mate is None:
-        return ""
-    return (f'<span class="tb-chip cb-eval" title="{e(title)}">{icon("activity")}'
-            f'<span class="cb-eval__value">{fmt_eval(cp, mate)}</span></span>')
 
 
 def section(sid, title, body, right="") -> str:
@@ -111,7 +92,7 @@ def seg(group, items, active) -> str:
     return f'<div class="tb-seg" role="tablist" data-seg="{group}">{btns}</div>'
 
 
-# ---------------------------------------------------------------- Abschnitte
+# --- Abschnitte ---
 # Flaggen als SVG (Emoji-Flaggen zeigt Windows nur als Buchstaben). Streifen: (Richtung, Farben)
 FLAGS = {
     "GER": ("h", "#000000", "#dd0000", "#ffce00"), "AUT": ("h", "#ed2939", "#ffffff", "#ed2939"),
@@ -148,7 +129,7 @@ def _profile_link(d) -> str:
     return ""
 
 
-def head(d, b) -> str:
+def head(d) -> str:
     idt = d["identity"]
     elo = idt.get("elo", {})
     dsb = idt.get("dsb", {})
@@ -169,8 +150,7 @@ def head(d, b) -> str:
     mode = d.get("mode") or {}
     if mode.get("badge"):
         chips.insert(0, f'<span class="tb-badge cb-badge--mode">{e(mode["badge"])}</span>')
-    # caveats aus matchplan.json werden nicht mehr angezeigt: die Datenlage steht in den Plaketten oben und in "watch"
-    # Kacheln oben rechts: nur Bezeichnung und Zahl
+    # Datenlage-Hinweise stehen kompakt als Plaketten direkt im Kopf
     ratings = []
     if elo.get("standard"):
         ratings.append(stat("Elo", e(elo["standard"])))
@@ -217,7 +197,7 @@ def nav(items) -> str:
 
 
 def _dna_radar(dna: dict) -> str:
-    """Schach-DNA 6-Achsen-Spinnennetz (Weiss vs. Schwarz): ungeschattiert, ohne Legende, Ring 50 gestrichelt."""
+    """Schach-DNA 6-Achsen-Spinnennetz (Weiß vs. Schwarz): ungeschattiert, ohne Legende, Ring 50 gestrichelt."""
     import math as _m
     meta = dna["meta"]["skill_meta"]
     w_sub, b_sub = dna["white"], dna["black"]
@@ -280,8 +260,6 @@ def _dna_color_card(sub: dict, col: str) -> str:
     arch = sub["archetype"]
     conf = sub["confidence"]
     badges = f'<span class="tb-badge {e(conf["badge"])}">{e(conf["level"])}</span>'
-    if not sub.get("has_clock"):
-        badges += '<span class="tb-badge tb-badge--secondary">ohne Uhrdaten</span>'
     tags = "".join(f'<span class="tb-badge tb-badge--secondary">{e(t)}</span>' for t in sub.get("style_tags") or [])
     tags_html = f'<div class="cb-dna-tags">{tags}</div>' if tags else ""
     opp_elo = e(sub["avg_opp_elo"]) if sub.get("avg_opp_elo") else "–"
@@ -371,15 +349,6 @@ def phases_numbers_section(d: dict) -> str:
             return "–"
         return f"{r['saved']}/{r['games']} ({r['pct']} %)"
 
-    def fmt_clk(s):
-        ck = s["error_numbers"]["clock"]
-        if not ck["games"]:
-            return "– (keine Uhr)"
-        base = f"{ck['trouble_games']} von {ck['games']} Partien"
-        if not ck["trouble_games"] or ck.get("ratio") is None:
-            return base
-        return f"{base} | {num(ck['ratio'], 1)}-fache Fehler+Patzer-Rate"
-
     def fmt_acc_acpl(s):
         en = s["error_numbers"]
         acc_txt = pct(en["accuracy_overall"], 1)
@@ -412,9 +381,6 @@ def phases_numbers_section(d: dict) -> str:
         f'<tr><td>Verluststellung gehalten (≤ −2,0)</td>'
         f'{cell(w_sub, fmt_res, "is-col-w")}'
         f'{cell(b_sub, fmt_res, "is-col-b")}</tr>',
-        f'<tr><td>Zeitnot (&lt; 10 % Restzeit, Vergleich zu Normalzeit)</td>'
-        f'{cell(w_sub, fmt_clk, "is-col-w")}'
-        f'{cell(b_sub, fmt_clk, "is-col-b")}</tr>',
     ])
 
     q = (d.get("online") or {}).get("quality") or {}
@@ -496,7 +462,7 @@ def _archetypes_dropdown(dna: dict) -> str:
     )
 
 
-def profile_section(d, b=None, mine: dict | None = None) -> str:
+def profile_section(d) -> str:
     dna, using_online = _get_dna(d)
     if not dna:
         return ""
@@ -533,7 +499,8 @@ def openings_section(d) -> str:
     focus = (d.get("mode") or {}).get("opponent_color")
     start = focus or ("black" if cs["black"]["games"] >= cs["white"]["games"] else "white")
     has = [c for c in ("white", "black") if (d["trees"].get(c) or {}).get("nodes", {}).get("", {}).get("n")]
-    toggle = seg("tree", [("white", "Er hat Weiß"), ("black", "Er hat Schwarz")], start) if len(has) > 1 else         f'<span class="tb-badge">Er hat {COL[start]}</span>'
+    toggle = (seg("tree", [("white", "Er hat Weiß"), ("black", "Er hat Schwarz")], start)
+              if len(has) > 1 else f'<span class="tb-badge">Er hat {COL[start]}</span>')
 
     onl = d.get("online") or {}
     if onl.get("active"):
@@ -632,7 +599,7 @@ def games_section(d, viewer) -> str:
     return section("partien", "Partien", viewer_html)
 
 
-# ---------------------------------------------------------------- Zusammenbau
+# --- Zusammenbau ---
 def _slim_trees(tr):
     if not tr:
         return None
@@ -641,14 +608,17 @@ def _slim_trees(tr):
 
 
 def payload_for(pdir: Path, d: dict, viewer: dict, with_me: bool = True) -> dict:
-    """Daten fuer report.js: Belege, Baeume, Viewer, Endstellungen, Partienliste."""
+    """Daten für report.js: Belege, Bäume, Viewer, Endstellungen, Partienliste."""
     final_fen = {}
-    for g in d["games"]:
-        mv = viewer.get(g["id"], [])
-        if mv:
+    for gid, mv in viewer.items():
+        if not mv:
+            continue
+        try:
             bb = chess.Board(mv[-1]["fen"])
             bb.push(chess.Move.from_uci(mv[-1]["uci"]))
-            final_fen[g["id"]] = bb.fen()
+            final_fen[gid] = bb.fen()
+        except ValueError:
+            continue
     from ..pipeline import all_facts
     return {
         "facts": [{"id": f["id"], "text": f["text"]} for f in all_facts(pdir, with_me=with_me)],
@@ -662,9 +632,9 @@ def payload_for(pdir: Path, d: dict, viewer: dict, with_me: bool = True) -> dict
     }
 
 
-def page(d: dict, b: dict | None, sections: list[tuple[str, str, str]], payload: dict, title: str, out: Path,
+def page(d: dict, sections: list[tuple[str, str, str]], payload: dict, title: str, out: Path,
          product: str = "chess-opponent-research-deep", dna_view: str = "both") -> Path:
-    """Eine offline lauffaehige HTML-Seite im gemeinsamen Design (alle Stufen)."""
+    """Eine offline lauffähige HTML-Seite im gemeinsamen Design (alle Stufen)."""
     sections = [s for s in sections if s[2]]
     css = (A / "toolbox-ui.css").read_text(encoding="utf-8") + "\n" + (A / "report.css").read_text(encoding="utf-8")
     js = (A / "report.js").read_text(encoding="utf-8")
@@ -680,7 +650,7 @@ def page(d: dict, b: dict | None, sections: list[tuple[str, str, str]], payload:
 <body>
 {piece_sprite()}
 <main class="tb-page cb-page" data-dna-view="{e(dna_view)}">
-{head(d, b)}
+{head(d)}
 {nav([(sid, t) for sid, t, _ in sections])}
 {''.join(s for _, _, s in sections)}
 <footer class="cb-foot">{e(product)} · erstellt {e(d['generated'].replace('T', ' '))} · Figuren: Colin M. L. Burnett (GPL/CC BY-SA) via python-chess · Eröffnungsnamen: lichess-org/chess-openings (CC0)</footer>
@@ -696,7 +666,7 @@ def page(d: dict, b: dict | None, sections: list[tuple[str, str, str]], payload:
 
 
 def _compact_bullets_from_legacy(side_plan: dict) -> list[dict]:
-    """Verdichtet ein aelteres matchplan.json auf maximal 3 Stichpunkte."""
+    """Verdichtet ein älteres matchplan.json auf maximal 3 Stichpunkte."""
     out: list[dict] = []
     ops = side_plan.get("opening") or []
     if ops and ops[0].get("line"):
@@ -725,7 +695,7 @@ def _auto_bullets(d: dict, side: str) -> list[dict]:
     def find_fact(topic: str) -> str | None:
         return next((f["id"] for f in facts if f.get("scope") in (opp_col, "all") and f.get("topic") == topic), None)
 
-    # 1. Eroeffnung aus dem Baum
+    # 1. Eröffnung aus dem Baum
     rep_lines = (d.get("repertoire") or {}).get(f"{opp_col}_lines") or []
     if rep_lines:
         ln = rep_lines[0]
@@ -736,7 +706,7 @@ def _auto_bullets(d: dict, side: str) -> list[dict]:
             "evidence": ev,
         })
 
-    # 2. ChessDNA-Stil & Mittelspiel-Schwaeche
+    # 2. Schach-DNA-Stil & Mittelspiel-Schwäche
     dna, _ = _get_dna(d)
     if dna and not dna[opp_col].get("empty"):
         sub = dna[opp_col]
@@ -746,7 +716,7 @@ def _auto_bullets(d: dict, side: str) -> list[dict]:
         f_err = find_fact("fehler")
         if sk["tactics"] >= 62 and sk["positional"] >= 62:
             txt = (f"Im Mittelspiel beidseitig stark (Taktik {round(sk['tactics'])}, Ruhig {round(sk['positional'])}) – "
-                   f"Druck über Eröffnungs-Überraschung, Endspiel oder Uhr aufbauen.")
+                   f"Druck über Eröffnungs-Überraschung oder Übergang ins Endspiel aufbauen.")
         elif sk["tactics"] <= 42 and sk["positional"] <= 42:
             txt = (f"Im Mittelspiel beidseitig anfällig (Taktik {round(sk['tactics'])}, Ruhig {round(sk['positional'])}) – "
                    f"früh aus bekannten Bahnen lösen und praktisch spielen.")
@@ -760,16 +730,12 @@ def _auto_bullets(d: dict, side: str) -> list[dict]:
             txt = f"Fehlerbild {num(en['errors_per_100'], 1)} Fehler/Patzer je 100 Züge bei {pct(en['accuracy_overall'], 1)} Genauigkeit."
         bullets.append({"label": "Mittelspiel", "text": txt, "evidence": [f_err] if f_err else []})
 
-        # 3. Verwertung / Endspiel / Uhr
-        ck = en["clock"]
+        # 3. Verwertung / Zähigkeit / Endspiel
         conv = en["conversion"]
         res = en["resilience"]
         f_cv = find_fact("verwertung")
         f_rs = find_fact("widerstand")
-        if ck["games"] and ck.get("ratio") is not None and ck["ratio"] >= 1.5 and ck["trouble_games"] >= 2:
-            txt = f"Zeitnot-anfällig ({ck['trouble_games']}/{ck['games']} Partien < 10 %, {num(ck['ratio'], 1)}× Fehlerfaktor) – praktisch Druck machen."
-            ev = [f_err] if f_err else []
-        elif conv["games"] >= 3 and conv["pct"] is not None and conv["pct"] < 60:
+        if conv["games"] >= 3 and conv["pct"] is not None and conv["pct"] < 60:
             txt = f"Lässt Vorteile liegen (nur {conv['won']}/{conv['games']} gewonnen) – zäh weiterspielen und Gegenspiel suchen."
             ev = [f_cv] if f_cv else []
         elif res["games"] >= 3 and res["pct"] is not None and res["pct"] < 35:
@@ -805,17 +771,23 @@ def compact_plan_section(b: dict | None, d: dict) -> str:
         is_w = side == "as_white"
         pip = "w" if is_w else "b"
         title = "Ich habe Weiß" if is_w else "Ich habe Schwarz"
-        sub = "gegen sein Schwarz" if is_w else "gegen sein Weiß"
         dim_cls = "is-against-b" if is_w else "is-against-w"
         items = []
         for bl in bullets[:3]:
             lbl = f'<strong>{e(bl["label"])}:</strong> ' if bl.get("label") else ""
-            ev = ev_buttons(bl.get("evidence"))
-            items.append(f'<li class="cb-planbullet"><span>{lbl}{e(bl.get("text", ""))}{ev}</span></li>')
+            on_txt = ((bl.get("online") or {}).get("text") or "").strip()
+            on_html = (
+                f'<span class="cb-planbullet__online">'
+                f'<span class="cb-ontag cb-ontag--sm">{icon("globe")}Online</span>'
+                f'<span>{e(on_txt)}</span></span>'
+                if on_txt else ""
+            )
+            # Beleg-IDs bleiben in matchplan.json erhalten, werden im Matchplan selbst aber ausgeblendet.
+            items.append(f'<li class="cb-planbullet"><span>{lbl}{e(bl.get("text", ""))}</span>{on_html}</li>')
         cards.append(
             f'<article class="cb-plan-card cb-plan-card--{pip} {dim_cls}">'
             f'<div class="cb-plan-card__head"><span class="cb-colorpip cb-colorpip--{pip}"></span>'
-            f'<span>{title}</span><span class="tb-meta">· {sub}</span></div>'
+            f'<span>{title}</span></div>'
             f'<ul class="cb-planbullets">{"".join(items)}</ul>'
             f'</article>'
         )
@@ -829,7 +801,7 @@ def compact_plan_section(b: dict | None, d: dict) -> str:
 
 def render_player(pdir: Path, with_me: bool = True) -> Path:
     """Report einer Stufe aus ihrem Datenordner (scout/, briefing[_ich-weiss]/, research/); der Report liegt im
-    Spielerordner darueber. Die Stufe steht in dossier.mode."""
+    Spielerordner darüber. Die Stufe steht in dossier.mode."""
     d = read_json(pdir / "dossier.json")
     mode = P.stage((d.get("mode") or {}).get("name", "research"))
     if mode == "scout":
@@ -852,9 +824,9 @@ def render_player(pdir: Path, with_me: bool = True) -> Path:
     root = P.player_root(pdir)
     if mode == "briefing":
         m = d["mode"]
-        out = page(d, b, sections, payload_for(pdir, d, viewer, with_me), f"Briefing {d['identity']['display']} ({m['label']})",
+        out = page(d, sections, payload_for(pdir, d, viewer, with_me), f"Briefing {d['identity']['display']} ({m['label']})",
                    P.report_path(root, "briefing", m.get("color")), "chess-opponent-briefing-medium", dna_view=dna_view)
         P.legacy_report(root, m.get("color")).unlink(missing_ok=True)
         return out
-    return page(d, b, sections, payload_for(pdir, d, viewer, with_me), f"Recherche {d['identity']['display']}",
+    return page(d, sections, payload_for(pdir, d, viewer, with_me), f"Recherche {d['identity']['display']}",
                 P.report_path(root, "research"), dna_view=dna_view)

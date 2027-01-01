@@ -1,9 +1,9 @@
-"""Dossier: alle Kennzahlen als JSON (fuer den Renderer) + Belegliste (Facts) + Schreib-Brief (Markdown).
+"""Dossier: alle Kennzahlen als JSON (für den Renderer) + Belegliste (Facts) + Schreib-Brief (Markdown).
 
-Facts sind kurze, pruefbare Aussagen mit Stichprobe und ID (F1, F2, ...). Der Matchplan
-(matchplan.json) zitiert sie per ID; validate.py prueft Perspektive und Zahlen dagegen.
-scope: 'white' = Gegner mit Weiss (relevant, wenn ICH Schwarz habe), 'black' = Gegner mit Schwarz
-(relevant, wenn ICH Weiss habe), 'all' = farbunabhaengig.
+Facts sind kurze, prüfbare Aussagen mit Stichprobe und ID (F1, F2, ...). Der Matchplan
+(matchplan.json) zitiert sie per ID; validate.py prüft Perspektive und Zahlen dagegen.
+scope: 'white' = Gegner mit Weiß (relevant, wenn ICH Schwarz habe), 'black' = Gegner mit Schwarz
+(relevant, wenn ICH Weiß habe), 'all' = farbunabhängig.
 """
 from __future__ import annotations
 
@@ -41,12 +41,11 @@ def _when(date: str) -> str:
 
 
 def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_name, depth, tree_games=None) -> dict:
-    """tree_games: Partien fuer Eroeffnungsbaum und Linien-Belege, falls mehr als die analysierten (briefing-medium:
-    Baum aus allen Partien, Engine nur fuer die juengsten). None = dieselben Partien wie die Analyse (research)."""
+    """tree_games: Partien für Eröffnungsbaum und Linien-Belege, falls mehr als die analysierten (briefing-medium:
+    Baum aus allen Partien, Engine nur für die jüngsten). None = dieselben Partien wie die Analyse (research)."""
     facts = Facts()
-    from .metrics import color_stats, time_stats, key_moments, opponent_errors, structure_stats, PHASES
+    from .metrics import color_stats, key_moments, opponent_errors, structure_stats, PHASES
     cs = {"white": color_stats(games, ann, True), "black": color_stats(games, ann, False)}
-    ts = time_stats(games, ann)
     km = key_moments(games, ann, limit=12)
     oe = opponent_errors(games, ann)
     ss = structure_stats(games, ann)
@@ -62,7 +61,7 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
         y = g["date"][:4] or "?"
         by_year[y] = by_year.get(y, 0) + 1
 
-    # ---------------- Facts: Datenlage
+    # --- Facts: Datenlage ---
     undated = by_year.pop("?", 0)
     span = f"{dates[0][:4]}–{dates[-1][:4]}" if dates else "ohne Datum"
     facts.add(f"{len(games)} Partien mit Zügen ({span})"
@@ -78,7 +77,7 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
         facts.add(f"DWZ {ident.dsb['dwz']} (Index {ident.dsb.get('dwz_index')}), letzte Auswertung {ident.dsb.get('last_eval')}, "
                   f"Verein {ident.dsb.get('club')}.", "all", "form")
 
-    # ---------------- Facts je Farbe
+    # --- Facts je Farbe ---
     for col in ("white", "black"):
         c = cs[col]
         if not c["games"]:
@@ -127,7 +126,7 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
             facts.add(f"Mit {COL[col]}: Damentausch bis Zug 25 in {s['early_queen_trade']['n']} von {c['games']} Partien "
                       f"(Score {_n(s['early_queen_trade']['score'], ' %')}).", col, "struktur")
 
-    # ---------------- Eroeffnungen
+    # --- Eröffnungen ---
     rep = {}
     for col in ("white", "black"):
         t = trees[col]["nodes"]
@@ -159,7 +158,7 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
                                         "score_pct": nd["score_pct"], "name": nd["name"], "eco": nd["eco"],
                                         "eval": ev, "games": g_ids})
 
-    # Eroeffnungs-Abweichungen: erster eigener Zug mit Verlust > Ungenauigkeit in der Eroeffnung
+    # Eröffnungs-Abweichungen: erster eigener Zug mit Verlust > Ungenauigkeit in der Eröffnung
     deviations = []
     for g in games:
         for m in ann[g["id"]]["moves"]:
@@ -173,23 +172,12 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
                               f"{d['move_no']}{'.' if d['is_white'] else '…'}{d['san']} (besser {d['best']}, −{d['loss']*100:.0f} %) in {d['opening'] or 'Partie'}.",
                               "white" if d["is_white"] else "black", "eroeffnung")
 
-    # ---------------- Zeit
-    if ts.get("games"):
-        ca = ts["clock_at"]
-        facts.add(f"Bedenkzeit (aus {ts['games']} Partien mit Uhrzeiten, {', '.join(ts['time_controls'])}): Restzeit Ø "
-                  + ", ".join(f"Zug {k}: {v['avg_min']} min" for k, v in ca.items() if v["n"]) + ".", "all", "zeit")
-        facts.add(f"Zeitnot (< {config.TIME_TROUBLE_SEC // 60} min bzw. 10 % der Grundzeit, vor Zug 40) in {ts['trouble_games']} von {ts['games']} Partien; "
-                  f"Fehlerquote in Zeitnot {ts['errors_in_trouble']} von {ts['moves_in_trouble']} Zügen, sonst "
-                  f"{ts['errors_normal']} von {ts['moves_normal']}.", "all", "zeit")
-    else:
-        facts.add("Keine Uhrzeiten in den Partien – keine Aussage zur Zeiteinteilung möglich.", "all", "zeit")
-
-    # ---------------- Gegnerfehler
+    # --- Gegnerfehler ---
     if oe["opp_errors"]:
         facts.add(f"Auf {oe['opp_errors']} gegnerische Fehler antwortete er {oe['punished_next_move']}× sofort präzise "
                   f"(Folgezug ohne Verlust).", "all", "taktik")
 
-    # ---------------- Schluesselstellungen
+    # --- Schlüsselstellungen ---
     for i, k in enumerate(km, 1):
         k["id"] = f"K{i}"
         refut = ""
@@ -200,10 +188,10 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
             f"Schlüsselstellung {k['id']}: {k['white']} – {k['black']} ({_when(k['date'])}), {k['move_no']}"
             f"{'.' if k['is_white'] else '…'}{k['san']}? ({'Patzer' if k['level'] == 'blunder' else 'Fehler'}, "
             f"{k['phase']}{', partieentscheidend' if k.get('decisive') else ''}), besser {k['best_san']}; Erwartungswert {k['exp_before']:.2f} → {k['exp_after']:.2f}"
-            + (f", Restzeit {k['clock_min']} min" if k["clock_min"] is not None else "") + refut + ".",
+            + refut + ".",
             "white" if k["is_white"] else "black", "schluessel")
 
-    # ---------------- Mannschaft
+    # --- Mannschaft ---
     if team:
         bc = team["by_color"]
         facts.add(f"Mannschaftskämpfe: {team['played']} gespielte Partien ({team['forfeits']} kampflos); mit Weiß "
@@ -223,9 +211,8 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
         "identity": ident.to_dict(), "sources": sources_log,
         "engine": {"name": engine_name, "depth": depth, "shallow_depth": min(config.ENGINE_SHALLOW_DEPTH, depth)},
         "data": {"games": len(games), "first": dates[0] if dates else None, "last": dates[-1] if dates else None,
-                 "older_than_stale": old, "by_year": by_year,
-                 "with_clock": sum(1 for g in games if ann[g["id"]]["has_clock"])},
-        "color_stats": cs, "time": ts, "key_moments": km, "opponent_errors": oe,
+                 "older_than_stale": old, "by_year": by_year},
+        "color_stats": cs, "key_moments": km, "opponent_errors": oe,
         "structures": ss, "repertoire": rep, "deviations": deviations[:8],
         "trees": trees, "team": team, "ratings": ratings, "rating_trend": rating_trend,
         "games": [_game_summary(g, ann[g["id"]]) for g in games],
@@ -234,17 +221,20 @@ def build(ident, games, ann, team, ratings, rating_trend, sources_log, engine_na
 
 
 def ann_positions(ann):
-    """Baum braucht Bewertungen je Halbzug in Weiss-Sicht: aus den annotierten Zuegen rekonstruiert."""
+    """Baum braucht Bewertungen je Halbzug in Weiß-Sicht: aus den annotierten Zügen rekonstruiert."""
     out = {}
     for gid, a in ann.items():
         mv = a["moves"]
+        if not mv:
+            out[gid] = []
+            continue
         pos = [{"cp": mv[0]["cp_before"], "mate": None}] + [{"cp": m["cp_after"], "mate": m["mate_after"]} for m in mv]
         out[gid] = pos
     return out
 
 
 def _numbered_from(fen: str, sans: list[str], skip: int = 0) -> str:
-    """SAN-Folge ab einer Stellung mit Zugnummern; die ersten `skip` Zuege werden nur ausgefuehrt."""
+    """SAN-Folge ab einer Stellung mit Zugnummern; die ersten `skip` Züge werden nur ausgeführt."""
     b = chess.Board(fen)
     out = []
     for i, s in enumerate(sans):
@@ -273,17 +263,18 @@ def _game_summary(g, a) -> dict:
         "is_white": g["is_white"], "opponent": g["opponent"], "opponent_elo": g["opponent_elo"],
         "player_score": g["player_score"], "eco": a["eco"], "opening": a["opening"], "label": a["label"],
         "accuracy": a["accuracy"], "opp_accuracy": a["opp_accuracy"], "tipping": a["tipping"],
-        "sources": g["sources"], "source_urls": g["source_urls"], "has_clock": a["has_clock"],
+        "sources": g["sources"], "source_urls": g["source_urls"],
         "plies": a["plies"],
     }
 
 
-def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True) -> None:
-    """Kompakter Schreib-Brief fuer das Sprachmodell (Skill-Schritt 'Matchplan schreiben').
+def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True,
+                extra_facts: list[dict] | None = None) -> None:
+    """Schreib-Brief für das Sprachmodell (Matchplan-Erstellung).
 
-    slim=True (Standard, Stufe B): behaelt alle F-/O-/P-/M-Belege (inkl. K-Schluesselstellungen
-    und Eroeffnungsabweichungen) sowie alle 6 Schach-DNA-Scores vollstaendig, entfernt aber
-    redundante Doppelbloecke und lange 1-Partien-Blaetter des ASCII-Eroeffnungsbaums.
+    slim=True (Standard): behält alle F-/O-/P-/M-/E-Belege (inkl. K-Schlüsselstellungen
+    und Eröffnungsabweichungen) sowie alle 6 Schach-DNA-Scores vollständig, streicht aber
+    redundante Doppelblöcke und lange 1-Partien-Blätter des ASCII-Eröffnungsbaums.
     """
     d = dossier
     idt = d["identity"]
@@ -291,8 +282,8 @@ def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True
     L.append(f"FIDE {idt.get('fide_id')} · Elo {idt.get('elo', {}).get('standard')} · DWZ {idt.get('dsb', {}).get('dwz')} · "
              f"Verein {idt.get('dsb', {}).get('club')} · Jg. {idt.get('birth_year')}")
     span = f"{d['data']['first']} – {d['data']['last']}" if d["data"]["first"] else "ohne Datum"
-    L.append(f"Datenbasis: {d['data']['games']} Partien mit Zügen ({span}), "
-             f"davon {d['data']['with_clock']} mit Uhrzeiten; Engine {d['engine']['name']} Tiefe {d['engine'].get('shallow_depth', d['engine']['depth'])}, "
+    L.append(f"Datenbasis: {d['data']['games']} Partien mit Zügen ({span}); "
+             f"Engine {d['engine']['name']} Tiefe {d['engine'].get('shallow_depth', d['engine']['depth'])}, "
              f"verdächtige Züge Tiefe {d['engine']['depth']}.")
     L += ["", "## Perspektive (verbindlich)",
           "- `as_white` = ICH habe Weiß → der Gegner hat Schwarz → nur Facts mit scope `black` oder `all` zitieren.",
@@ -300,19 +291,24 @@ def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True
     L.append("## Facts (zitierbar per ID)")
     for f in d["facts"]:
         L.append(f"- **{f['id']}** [{f['scope']}/{f['topic']}] {f['text']}")
+    if extra_facts:
+        L += ["", "## Engine-Prüfungen (zitierbar per ID)"]
+        for c in extra_facts:
+            L.append(f"- **{c['id']}** [{c.get('scope', 'all')}/engine] {c['text']}")
     prof = d.get("profile") or {}
     dna = prof.get("dna")
+    prof_facts = prof.get("facts") or []
     if dna and not dna.get("overall", {}).get("empty"):
         L += ["", "## Schach-DNA-Profil (Weiß vs. Schwarz)"]
+        for f in prof_facts:
+            L.append(f"- **{f['id']}** [{f['scope']}/{f['topic']}] {f['text']}")
+        skill_labels = {m["key"]: m["label"] for m in (dna.get("meta") or {}).get("skill_meta") or []}
         for col in ("white", "black"):
             sub = dna[col]
             if sub.get("empty"):
                 continue
             pn, en = sub["phase_numbers"], sub["error_numbers"]
-            sk = ", ".join(f"{k} {v:.0f}" for k, v in sub["skills"].items())
-            ck = en["clock"]
-            clk_txt = (f"Zeitnot {ck['trouble_games']}/{ck['games']}"
-                       + (f" ({ck['ratio']:.2f}×)" if ck.get("ratio") is not None else "")) if ck["games"] else "ohne Uhr"
+            sk = ", ".join(f"{skill_labels.get(k, k)} {v:.0f}" for k, v in sub["skills"].items())
             arch = sub["archetype"]
             tend = (f", Tendenz: {arch['secondary_short']} ({arch['secondary_pct']:.0f} %)"
                     if arch.get("secondary_short") and arch.get("secondary_pct") is not None else "")
@@ -321,7 +317,7 @@ def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True
                      f"Scores [{sk}]; OoB {pn.get('oob_factor')}×; "
                      f"ACPL {en['acpl_overall']}, Acc {en['accuracy_overall']} %, {en['errors_per_100']}/100; "
                      f"Verwertung {en['conversion']['won']}/{en['conversion']['games']}, "
-                     f"Zähigkeit {en['resilience']['saved']}/{en['resilience']['games']}; {clk_txt}.")
+                     f"Zähigkeit {en['resilience']['saved']}/{en['resilience']['games']}.")
         L += ["", "## Kompakt-Matchplan-Format (matchplan.json)",
               "- Je Seite (`as_white` = ich habe Weiß / gegen sein Schwarz; `as_black` = ich habe Schwarz / gegen sein Weiß) "
               "genau **3 kurze, konkrete Stichpunkte** in `bullets`:",
@@ -332,7 +328,7 @@ def write_brief(dossier: dict, path, mine: dict | None = None, slim: bool = True
         L += ["", "## Abgleich mit dir (Belege M…, aus me.json – Annahmen des Nutzers, nicht gemessen)",
               f"Zielkorridor: **{mine['label']}** (Stufe {mine['target']}/5). Moderat einarbeiten: höchstens "
               f"{config.ME_MAX_PLAN_STEPS} Plan-Schritte je Farbe stützen sich auf M…; der Plan bleibt ein Plan gegen IHN. "
-              "Die Eröffnungskarte, die das Repertoire des Nutzers trifft, zuerst nennen."]
+              "Im Eröffnungs-Stichpunkt zuerst auf die Linie eingehen, die das Repertoire des Nutzers trifft."]
         for f in mine["facts"]:
             L.append(f"- **{f['id']}** [{f['scope']}/{f['topic']}] {f['text']}")
     if slim:

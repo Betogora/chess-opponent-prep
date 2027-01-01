@@ -1,12 +1,12 @@
-"""Chessable: Account-Pruefung, oeffentlich studierte Kurse, Kurssuche, Kurs-Signaturen.
+"""Chessable: Account-Prüfung, öffentlich studierte Kurse, Kurssuche, Kurs-Signaturen.
 
 Befund (Stand 10/2026, ohne Login):
   * POST https://www.chessable.com/api/graph  query user(username) ->
       Fehler  = Name existiert nicht
       null    = Account existiert, Profil privat
-      Objekt  = oeffentliches Profil; studiedCourses(username) liefert Kursname, Autor, gelernte Varianten
+      Objekt  = öffentliches Profil; studiedCourses(username) liefert Kursname, Autor, gelernte Varianten
   * GET /api/v1/course/search?query=...  -> Kurs-Metadaten (Name, Autor, Farbe, Beschreibung, Erscheinungsdatum)
-  * Kursinhalte (Zuege) nur mit Login -> trennscharfe Schluesselentscheidungen kommen aus
+  * Kursinhalte (Züge) nur mit Login -> trennscharfe Schlüsselentscheidungen kommen aus
     chess_briefing/data/course_signatures.json (gepflegt, Quelle je Eintrag angegeben).
 """
 from __future__ import annotations
@@ -114,10 +114,10 @@ def _positions(sans: list[str], max_ply: int = 30) -> dict[str, int]:
 
 
 def match_signatures(otb_games: list[dict], online_games: list[dict], player_names: list[str]) -> list[dict]:
-    """Je Kurs-Signatur (stellungsbasiert, Zugumstellungen zaehlen mit):
+    """Je Kurs-Signatur (stellungsbasiert, Zugumstellungen zählen mit):
     family_* = Partien, in denen er mit der Kursfarbe die Grundstellung erreicht;
     decisions = an hinterlegten Kursstellen: wie oft er dort den Kurszug spielt (Treffer/erreicht);
-    first_online = erstes Auftreten der Grundstellung online (Zeitachse fuer Kurs-Uebernahme)."""
+    first_online = erstes Auftreten der Grundstellung online (Zeitachse für Kurs-Übernahme)."""
     res = []
     for sig in load_signatures():
         color_white = sig["color"] == "white"

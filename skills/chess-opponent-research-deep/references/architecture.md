@@ -35,7 +35,7 @@ Eingabe (FIDE-ID | Name | Link)
   │ identify.py          FIDE (Lichess-Spiegel), DSB-Suche → Identity (Name, FIDE, Verein, DWZ)
   ▼
 Quellen (sources/)       jede Quelle gekapselt; Ausfall wird protokolliert, Lauf geht weiter
-  ├ lichess.py           Broadcast-Turniere des FIDE-Spielers (mit [%clk])
+  ├ lichess.py           Broadcast-Turniere des FIDE-Spielers
   ├ chessbase.py         players.chessbase.com – PGN aus inbox/ (Browser-Schritt) oder direkt
   ├ chessresults.py      chess-results.com – Turnierliste (Spielersuche) + hochgeladene Partien (Partiesuche, PGN-Download);
   │                      bei Bot-Prüfung Browser-Hinweis, PGN dann aus inbox/chessresults_*.pgn
@@ -47,7 +47,7 @@ games.py                 PGN → Datensätze, Dublettenabgleich über Quellen hi
 ratings.py               FIDE-Elo-Verlauf
 engine.py                Stockfish: Vorab-Rechnung aller Stellungen (Tiefe 12), verdächtige Züge warm/tief nachgerechnet
                          (Tiefe 16); je Stellung Bewertung, WDL, bester Zug, Hauptvariante; Matt ohne Engine
-metrics.py               je Zug: Erwartungswert, Fehlerklasse, Kipp-Punkt, Partiesegmente (angelehnt an Lichess), Uhr;
+metrics.py               je Zug: Erwartungswert, Fehlerklasse, Kipp-Punkt, Partiesegmente (angelehnt an Lichess);
                          je Farbe/Phase aggregiert
 openings.py              Lichess-ECO-Namen (CC0, Stellungsvergleich), Eröffnungsbaum (bis 12 Züge / 24 Halbzüge)
 online/                  Online-Accounts und Kurse
@@ -59,7 +59,7 @@ online/                  Online-Accounts und Kurse
   │                      Trends, Abgleich, Analyse-Auswahl-Bias-Prüfung, Belege O…; Fallback-Schach-DNA (Schnell/Klassisch)
   └ chessable.py         Accountprüfung, Kurssuche, Kursfamilien-Abgleich (data/course_signatures.json)
 chess_dna.py             Schach-DNA (Prep): 6 entkoppelte Kompetenz-Scores (10–90 via tanh, getrennt Weiß/Schwarz),
-                         5 Stil-Achsen (-100..+100), 6 Archetypen per Softmax, Partiesegmente, Empirical-Bayes-Glättung
+                         4 Stil-Achsen (-100..+100), 6 Archetypen per Softmax, Partiesegmente, Empirical-Bayes-Glättung
 profile.py               Schlanke Fassade auf chess_dna.py: Belege P… + Zielkorridor aus me.json (Belege M…)
 dossier.py               Belege F… (mit scope white/black/all), Schlüsselstellungen K…, dossier.md
   ▼
@@ -76,18 +76,16 @@ maintenance.py           setup, doctor, pack
   bei gleicher Stockfish-Version, unabhängig von der Zahl der Prozesse. Caches (Partie-Analyse, `cache/positions.sqlite`)
   sind nach der UCI-Version der Engine verschlüsselt (`engine.engine_id`), ein neues Binary rechnet also neu. Nachgerechnet wird ein Zug, der aus umkämpfter
   Stellung (`TRIAGE_LIVE`) vorab mehr als `TRIAGE_LOSS` Erwartungswert verliert; die Auswahl hängt nur von der Vorab-Rechnung ab.
-- Stufen je Partie: base (alle Stellungen) → deep (verdächtige Züge) → alt. Verdächtige Züge, deren beide Stellungen
+- Stufen je Partie: base (alle Stellungen) → deep (verdächtige Züge). Verdächtige Züge, deren beide Stellungen
   im selben Abschnitt liegen, rechnet der base-Auftrag gleich danach mit warmem Hash nach (gemessen 16 % schneller);
-  nur Paare über eine Abschnittsgrenze laufen als eigener deep-Auftrag. Der zweitbeste Zug (MultiPV 2) wird nur
-  dort gerechnet, wo `profile.move_class` ihn auswertet (`engine.alt_positions`: eigener Zug ab `PROFILE_MIN_MOVE`,
-  umkämpft, nicht Endspiel); geprüft an 91 Partien: identische Profilwerte bei 31 % der bisherigen alt-Stellungen.
+  nur Paare über eine Abschnittsgrenze laufen als eigener deep-Auftrag.
 - Last: `ENGINE_WORKERS` = alle Kerne (Umgebungsvariable `BRIEFING_WORKERS` überschreibt), Priorität „niedriger als
   normal“, Windows-Energiedrosselung (EcoQoS) für die Engine aus. Parallele `prepare`-Läufe (auch mehrere Gegner in einem
   Aufruf, `pipeline.prepare_many`, bis zu 3 gleichzeitig) teilen sich die Plätze über Sperrdateien in `cache/engine_slots/`.
 - Stellungs-Cache `cache/positions.sqlite` (Engine, Tiefe, MultiPV, FEN ohne Zugnummer): wiederkehrende Stellungen
   (Eröffnungen, Neuläufe, andere Gegner) kosten keine Engine-Zeit. Ein Treffer stammt aus einem anderen Abschnitt mit
   anderem Hash-Inhalt; die Zahlen können daher in der letzten Stelle von einem kalten Lauf abweichen.
-- Cache: Analysen in voller Tiefe 18 (ältere Läufe) bleiben gültig; fehlt der zweitbeste Zug, wird nur er ergänzt.
+- Cache: Analysen in voller Tiefe 18 (ältere Läufe) bleiben gültig.
 - Netz: Online-Kandidatensuche (`accounts.discover`) läuft in `pipeline.prepare` parallel zur Engine. Gleichzeitige
   Anfragen je Host über `util.host_gate` (Lichess 1, Chess.com 4); breite Schritte (Vereinsmitglieder, Chess.com-Club)
   enden nach `ONLINE_BUDGET_S`, Namens-, Muster- und accounts.json-Kandidaten werden immer vollständig geprüft.
@@ -108,8 +106,6 @@ maintenance.py           setup, doctor, pack
 - Schwellen und Gewichte: `config.py` (Fehlerklassen, Phasen, Stichprobe) und `online/accounts.WEIGHTS`.
 
 ## Ordner eines Gegners (`output/players/<slug>/`)
-| Datei | Inhalt |
-|---|---|
 Namen stehen zentral in `chess_briefing/paths.py`; alte Namen (vor 1.1) liest das Programm weiter,
 `python briefing.py migrate` stellt sie um. Farbe im Namen nur, wenn sie den Inhalt einschränkt (`ich-weiss` = Nutzer hat Weiß).
 
@@ -142,5 +138,5 @@ Vollständige Methodenreferenz auf 1 Seite DIN A4: `docs/Schach_DNA_6_Eigenschaf
   3. `Ruhige Position` (55 % relative Fehlerquote im ruhigen Drittel vs. `0.85` + 45 % geglätteter Score vs. Gesamtschnitt; **kein** Endspiel-Drop, **keine** Wippe)
   4. `Endspiel-Technik` (55 % Genauigkeitsentwicklung Mittelspiel → Endspiel + 45 % Score in echten Endspielen `<= 6` Figuren vs. Gesamtschnitt; **`0 %` früher Damentausch**)
   5. `Vorteils-Verwertung` (Empirical-Bayes-geglättete Gewinnquote bei `>= +2,0` Bauern gegen `70 %`)
-  6. `Zähigkeit & Uhr` (62 % Rettung bei `<= -2,0` gegen `24 %` + 38 % Zeitnot-Fehlerfaktor gegen `1,5×`; ohne Uhrdaten `100 %` Verteidigung)
+  6. `Zähigkeit` (100 % Rettung bei `<= -2,0` gegen `24 %`, ohne Uhrkomponente)
 - **Zielkorridor (`me.json`):** vergleicht `Taktik-Schärfe` vs. `Ruhige Position` (plus `goal` und `style` jeweils ±1).

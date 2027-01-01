@@ -1,11 +1,11 @@
-"""Stufe B (token-minimal): Headless Single-Shot-Erzeugung von matchplan.json.
+"""Headless Single-Shot-Erzeugung von matchplan.json über eine LLM-API.
 
-Ruft ein kleines Sprachmodell genau einmal zustandslos ueber HTTP (requests, ohne neue
-Pakete) mit der kompakten dossier.md und strengem JSON-Schema auf, prueft sofort lokal
+Ruft ein kleines Sprachmodell genau einmal zustandslos per HTTP (requests, ohne neue
+Pakete) mit der kompakten dossier.md und strengem JSON-Schema auf, prüft sofort lokal
 mit validate_briefing() (maximal 1 Reparatur-Aufruf bei Fehlern/Warnungen), stempelt
 die Belege und rendert den Report neu.
 
-Unterstuetzte Keys in Umgebung oder .env:
+Unterstützte Keys in Umgebung oder .env:
   * GEMINI_API_KEY     (Standardmodell: gemini-2.5-flash)
   * OPENAI_API_KEY     (Standardmodell: gpt-4o-mini)
   * ANTHROPIC_API_KEY  (Standardmodell: claude-3-5-haiku-latest)
@@ -22,9 +22,9 @@ from typing import Any
 
 import requests
 
-from . import config, paths as P, pipeline
+from . import paths as P, pipeline, profile as PR
 from .dossier import write_brief
-from .util import log, read_json, write_json
+from .util import log, read_dotenv, read_json, write_json
 from .validate import validate_briefing
 
 DEFAULT_MODELS = {
@@ -54,15 +54,7 @@ SYSTEM_PROMPT = (
 
 
 def _read_env() -> dict[str, str]:
-    vals: dict[str, str] = {}
-    env_file = config.ROOT / ".env"
-    if env_file.exists():
-        for raw in env_file.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            vals[k.strip()] = v.strip().strip('"').strip("'")
+    vals = read_dotenv()
     for k in ("BRIEFING_LLM_PROVIDER", "BRIEFING_LLM_MODEL", *KEY_VARS.values()):
         if os.environ.get(k):
             vals[k] = os.environ[k].strip()
@@ -70,7 +62,7 @@ def _read_env() -> dict[str, str]:
 
 
 def has_api_key() -> tuple[str | None, str | None]:
-    """Gibt (provider, model) zurueck, falls ein unterstuetzter API-Key gesetzt ist, sonst (None, None)."""
+    """Gibt (provider, model) zurück, falls ein unterstützter API-Key gesetzt ist, sonst (None, None)."""
     env = _read_env()
     forced = env.get("BRIEFING_LLM_PROVIDER", "").lower()
     order = [forced] if forced in KEY_VARS else ["gemini", "openai", "anthropic"]
@@ -135,7 +127,7 @@ def _extract_json(text: str) -> dict[str, Any]:
 
 def _call_provider(provider: str, model: str, api_key: str, system_prompt: str, user_prompt: str,
                    sides: tuple[str, ...], online_active: bool) -> tuple[dict[str, Any], dict[str, int]]:
-    """Zustandsloser Einmal-API-Aufruf; gibt (plan_dict, usage_dict) zurueck."""
+    """Zustandsloser Einmal-API-Aufruf; gibt (plan_dict, usage_dict) zurück."""
     usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     if provider == "gemini":
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
@@ -235,7 +227,10 @@ def generate_plan(slug_or_dir: str, *, fallback_auto: bool = False, render_html:
 
     brief_path = pdir / P.AGENT_BRIEF
     if not brief_path.exists():
-        write_brief(d, brief_path, slim=True)
+        me = PR.load_me(pdir)
+        mine = PR.corridor(d, me) if (me and d.get("profile")) else None
+        extra = read_json(pdir / "engine_checks.json", [])
+        write_brief(d, brief_path, mine=mine, slim=True, extra_facts=extra)
     brief_text = brief_path.read_text(encoding="utf-8")
 
     prov, model = has_api_key()

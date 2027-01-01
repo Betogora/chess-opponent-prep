@@ -1,15 +1,15 @@
 """Account-Erkennung + Online-Repertoire.
 
-Ablauf (deterministisch, Research-Eingaben nur ueber output/players/<slug>/research/accounts.json):
+Ablauf (deterministisch, Research-Eingaben nur über output/players/<slug>/research/accounts.json):
   1. Kandidaten: Lichess-Vereinsteam (Turnierteilnehmer), Chess.com-Vereinsclub (Mitglieder),
      Namensvarianten auf beiden Plattformen, extra_candidates aus accounts.json.
-  2. Partien je Kandidat: Lichess-Vereinsturniere (+ Komplettexport mit LICHESS_TOKEN fuer die Top-Kandidaten),
+  2. Partien je Kandidat: Lichess-Vereinsturniere (+ Komplettexport mit LICHESS_TOKEN für die Top-Kandidaten),
      Chess.com-Archive (24 Monate).
   3. Fingerabdruck (fingerprint.py) + Profilmerkmale -> Konfidenz per Log-Odds-Formel (WEIGHTS).
-  4. accounts.json: "accounts": {"lichess:Name": {"status": "bestaetigt"|"abgelehnt", "note": "..."}} uebersteuert.
+  4. accounts.json: "accounts": {"lichess:Name": {"status": "bestätigt"|"abgelehnt", "note": "..."}} übersteuert.
      "username_patterns": {"lichess": ["?b?u???"]} = verdeckter Account-Hinweis (z. B. aus SnoopChess abgeschrieben,
-     ? = ein Zeichen, * = beliebig viele): liefert Kandidaten ueber Lichess-Autocomplete und ist ein schwaches Merkmal.
-  5. Accounts mit Konfidenz >= ACCEPT werden uebernommen: Online-Baum, Abgleich mit Turnier-Baum, Belege O1...
+     ? = ein Zeichen, * = beliebig viele): liefert Kandidaten über Lichess-Autocomplete und ist ein schwaches Merkmal.
+  5. Accounts mit Konfidenz >= ACCEPT werden übernommen: Online-Baum, Abgleich mit Turnier-Baum, Belege O1...
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from ..dossier import ann_positions
 from . import chessable, fingerprint as FP, lichess_analysis as LA, platforms as P, rating_map as RM
 
 ACCEPT = 0.50
-MARGIN = 1.0                # Log-Odds-Abstand zum Zweiten, wenn mehrere ueber ACCEPT liegen (Faktor e)
+MARGIN = 1.0                # Log-Odds-Abstand zum Zweiten, wenn mehrere über ACCEPT liegen (Faktor e)
 PRIOR = -3.2
 WEIGHTS = {
     "club": 1.0,            # im Vereinsteam/-club gefunden
@@ -41,22 +41,22 @@ WEIGHTS = {
     "fide": 2.0,            # FIDE-Feld im Profil = Elo (+-10; Feld ist selbst eingetragen)
     "name_conflict": -2.5,  # Realname im Profil vorhanden, aber ein anderer Name
     "location": 0.3,        # Ort im Profil enthaelt Vereinsort
-    "fp": 1.0,              # je Standardabweichung Fingerabdruck-Lift ueber dem Kandidatenmittel (gekappt -1..3)
+    "fp": 1.0,              # je Standardabweichung Fingerabdruck-Lift über dem Kandidatenmittel (gekappt -1..3)
     "created": 0.4,         # Account-Alter passt zur Turnierkarriere (+-24 Monate um den ersten FIDE-Eintrag)
     "rating_ok": 0.3,       # Online-Wertung plausibel (|z| <= 1, rating_map: nichtlinear, Elo oder DWZ als Referenz)
     "rating_bad": -0.7,     # unplausibel (|z| > 2; nach oben 1,3-fach toleranter)
     "crosslink": 1.0,       # anderer Plattform-Account verweist darauf
     "same_name_elsewhere": 0.2,
     "pattern": 0.7,         # passt zum verdeckten Account-Hinweis (accounts.json username_patterns); allein nie ausreichend
-    "pattern_miss": -1.0,   # Hinweis fuer die Plattform vorhanden, Benutzername passt nicht (Hinweis selbst ist eine Vermutung)
+    "pattern_miss": -1.0,   # Hinweis für die Plattform vorhanden, Benutzername passt nicht (Hinweis selbst ist eine Vermutung)
 }
 MIN_EVENTS = 8
 MAX_MEMBER_FETCH = 30        # weitere Teammitglieder (nur mit lesbarer Mitgliederliste)
 MEMBER_GAMES = 60
 MAX_CLUB_MEMBERS = 300       # Chess.com-Club: Profil + Statistik je Mitglied (2 Abrufe)
 MAX_SHORTLIST = 60           # Kandidaten mit Fingerabdruck / Chess.com-Partien (grosse Vereinsteams: Tausende)
-MAX_PATTERN_QUERIES = 24     # Lichess-Autocomplete-Abrufe je Lauf fuer username_patterns
-MAX_PATTERN_CANDIDATES = 15  # davon hoechstens so viele Kandidaten (je bis zu MEMBER_GAMES Partien fuer den Fingerabdruck)
+MAX_PATTERN_QUERIES = 24     # Lichess-Autocomplete-Abrufe je Lauf für username_patterns
+MAX_PATTERN_CANDIDATES = 15  # davon höchstens so viele Kandidaten (je bis zu MEMBER_GAMES Partien für den Fingerabdruck)
 
 
 def _sig(x):
@@ -64,8 +64,8 @@ def _sig(x):
 
 
 def select_accounts(ranked: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Hoechstens ein Account je Plattform. Liegen mehrere ueber ACCEPT, wird der beste nur uebernommen, wenn er
-    mindestens MARGIN Log-Odds vor dem zweiten liegt; sonst keiner (mehrdeutig, typisch fuer grosse Vereine mit
+    """Höchstens ein Account je Plattform. Liegen mehrere über ACCEPT, wird der beste nur übernommen, wenn er
+    mindestens MARGIN Log-Odds vor dem zweiten liegt; sonst keiner (mehrdeutig, typisch für große Vereine mit
     gaengigem Repertoire). Ein in accounts.json bestaetigter Account gilt immer."""
     accepted, ambiguous = [], []
     for plat in sorted({c["platform"] for c in ranked}):
@@ -108,7 +108,7 @@ def pattern_matches(pattern: str, username: str) -> bool:
 
 
 def pattern_prefixes(pattern: str, words: list[str]) -> list[str]:
-    """Namenspraefixe (>= 3 Zeichen), die zum Muster passen, als Suchbegriffe fuer das Lichess-Autocomplete.
+    """Namenspräfixe (>= 3 Zeichen), die zum Muster passen, als Suchbegriffe für das Lichess-Autocomplete.
     Das Autocomplete liefert nur 12 Treffer (kuerzeste zuerst), daher je Wort mehrere Laengen: bis zum letzten
     festen Zeichen des Musters sowie Musterlaenge -2, -1 und volle Laenge (bei fester Laenge ohne '*')."""
     pat = pattern.strip().split("*")[0]
@@ -151,7 +151,7 @@ def _parallel(fn, items: list, deadline: float, workers: int = 6) -> set:
 
 def discover(ident, otb_games: list[dict], pdir) -> dict:
     research = read_json(paths.file(pdir, paths.ACCOUNTS), {}) or {}
-    deadline = time.time() + config.ONLINE_BUDGET_S       # nur fuer die breiten Schritte (Verein), siehe config
+    deadline = time.time() + config.ONLINE_BUDGET_S       # nur für die breiten Schritte (Verein), siehe config
     skipped = []
     club = (ident.dsb or {}).get("club", "")
     city = _club_city(club)
@@ -222,7 +222,7 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
         for n in names:
             add(plat, n, "accounts.json")
 
-    # ---- Verdeckte Account-Hinweise (accounts.json "username_patterns", z. B. aus SnoopChess): Kandidaten ueber das
+    # --- Verdeckte Account-Hinweise (accounts.json "username_patterns", z. B. aus SnoopChess): Kandidaten über das
     # Lichess-Autocomplete mit Namenspraefixen, die zum Muster passen. Chess.com hat keine Namenssuche: dort wirkt das
     # Muster nur als Merkmal (ein Muster ohne ? und * ist ein vollstaendiger Name und wird direkt Kandidat).
     patterns = {plat: [str(x).strip() for x in (v if isinstance(v, list) else [v]) if x and str(x).strip()]
@@ -300,7 +300,8 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
             f["name_user"] = 1
         elif first_in_username(ident.first, c["username"]):
             f["first_user"] = 1
-        if prof["real_name"] and not f.get("name_real") and len(prof["real_name"].split()) >= 2                 and name_matches(prof["real_name"], ident.last, "") != "strong":
+        if prof["real_name"] and not f.get("name_real") and len(prof["real_name"].split()) >= 2 \
+                and name_matches(prof["real_name"], ident.last, "") != "strong":
             f["name_conflict"] = 1
         pats = patterns.get(c["platform"])
         if pats:
@@ -321,7 +322,7 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
         elif rc and rc["verdict"] == "unplausibel":
             f["rating_bad"] = 1
 
-    # ---- Vorauswahl: teure Schritte (Chess.com-Partien, Fingerabdruck) nur fuer die besten MAX_SHORTLIST nach
+    # --- Vorauswahl: teure Schritte (Chess.com-Partien, Fingerabdruck) nur für die besten MAX_SHORTLIST nach
     # Profilmerkmalen; Namensvarianten und accounts.json immer. Gleichstand: mehr Fund-Partien, dann Name.
     always = {k for k, c in cand.items()
               if {"Namensvariante", "accounts.json"} & set(c["via"]) or c["features"].get("pattern")}
@@ -330,7 +331,7 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
     if len(cand) > len(shortlist):
         P.note(f"{len(cand)} Kandidaten, Fingerabdruck für die {len(shortlist)} besten nach Profilmerkmalen")
 
-    # ---- Partien fuer Chess.com-Kandidaten und Muster-Kandidaten ohne Vereinsturniere (Fingerabdruck)
+    # --- Partien für Chess.com-Kandidaten und Muster-Kandidaten ohne Vereinsturniere (Fingerabdruck)
     # Reihenfolge: Namens-/Muster-/accounts.json-Kandidaten zuerst (immer), danach nach Profilmerkmalen bis zur Frist
     cc_keys = [k for k in ranked_pre if cand[k]["platform"] == "chesscom" and k in shortlist]
     cc_keys = [k for k in cc_keys if k in always] + [k for k in cc_keys if k not in always]
@@ -358,7 +359,7 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
         if s["covered"] >= MIN_EVENTS and sd > 0:
             c["features"]["fp"] = round(max(-1.0, min(3.0, (s["lift"] - mu) / sd)), 2)
 
-    # ---- Querverweise und gleicher Name auf anderen Plattformen (nur fuer die besten 5)
+    # --- Querverweise und gleicher Name auf anderen Plattformen (nur für die besten 5)
     pre = sorted(cand.values(), key=lambda c: -_logit(c["features"]))[:5]
     cross = {}
     for c in pre:
@@ -392,11 +393,11 @@ def discover(ident, otb_games: list[dict], pdir) -> dict:
     accepted, ambiguous = select_accounts(ranked)
 
     # ---- Partien der uebernommenen Accounts
-    # Die Fund-Partien (Vereinsturniere) dienen nur der Zuordnung. Fuer das Repertoire zaehlt eine aktuelle
+    # Die Fund-Partien (Vereinsturniere) dienen nur der Zuordnung. Für das Repertoire zählt eine aktuelle
     # Stichprobe: die neuesten bis zu ONLINE_POOL_MAX Partien der letzten ONLINE_WINDOW_DAYS, davon
-    # ONLINE_SAMPLE gleichmaessig ueber die Zeit verteilt.
-    # pool  = ALLE Partien der letzten ONLINE_WINDOW_DAYS (nur Zuege) -> vollstaendige Zaehlung je Stellung, Trends
-    # games = Stichprobe von ONLINE_SAMPLE Partien gleichmaessig ueber den ganzen Zeitraum, mit Lichess-Analyse
+    # ONLINE_SAMPLE gleichmäßig über die Zeit verteilt.
+    # pool  = ALLE Partien der letzten ONLINE_WINDOW_DAYS (nur Züge) -> vollständige Zählung je Stellung, Trends
+    # games = Stichprobe von ONLINE_SAMPLE Partien gleichmäßig über den ganzen Zeitraum, mit Lichess-Analyse
     online_games, online_pool, sampling = [], [], []
     for c in accepted:
         k = f"{c['platform']}:{c['username']}"
@@ -517,10 +518,10 @@ def _slim(c) -> dict:
                                   "rating_check", "fingerprint", "elsewhere", "chessable", "override", "pattern")}
 
 
-# ---------------------------------------------------------------- Online-Repertoire fuer Dossier/Report
+# --- Online-Repertoire für Dossier/Report ---
 def compare_trees(otb: dict, onl: dict, ply: int = 6, min_online: int = 2, max_online_only: int = 6) -> list[dict]:
-    """Linien bis `ply` Halbzuege: in beiden / nur online / nur Turnier. "Nur online" zaehlt erst ab 1 % seiner
-    Online-Partien mit der Farbe und hoechstens `max_online_only` je Farbe (sonst Hunderte Zeilen bei Tausenden Partien)."""
+    """Linien bis `ply` Halbzüge: in beiden / nur online / nur Turnier. "Nur online" zählt erst ab 1 % seiner
+    Online-Partien mit der Farbe und höchstens `max_online_only` je Farbe (sonst Hunderte Zeilen bei Tausenden Partien)."""
     rows = []
     for col in ("white", "black"):
         a = {p: nd for p, nd in otb[col]["nodes"].items() if nd["ply"] == ply}
@@ -674,11 +675,6 @@ def online_facts(acc: list[dict], games: list[dict], trees: dict, comparison: li
                 + (f" = {per100} je 100" if per100 is not None else "") + f", {c['tipping_per_game']} Kipp-Punkte je Partie"
                 + (f"; fehleranfälligste Phase {worst[0]} ({worst[1]:.0f} je 100, {worst[2]} Züge)" if worst else "") + ".",
                 col, "qualitaet")
-        ts = quality["time"]
-        if ts.get("games"):
-            add(f"Online-Bedenkzeit ({ts['games']} Partien, {', '.join(ts['time_controls'][:3])}): Zeitnot (< 10 % der Grundzeit) vor Zug 40 in "
-                f"{ts['trouble_games']} Partien; Fehler in Zeitnot {ts['errors_in_trouble']} von {ts['moves_in_trouble']} Zügen, "
-                f"sonst {ts['errors_normal']} von {ts['moves_normal']}.", "all", "zeit")
         for k in quality["key_moments"]:
             mv = f"{k['move_no']}{'.' if k['is_white'] else '…'}{k['san']}"
             add(f"Online-Schlüsselstellung: {k['white']} – {k['black']} ({k['date']}), {mv}? "
@@ -703,16 +699,14 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
         return {"accounts": summ, "active": False}
     # Lichess-Serveranalyse statt lokalem Stockfish: analysierte Partien laufen durch dieselbe Auswertung wie Turnierpartien
     ann, analysed = {}, []
-    pos_by_id = {}
     for g in games:
         if g.get("platform") == "lichess" and g.get("analysis"):
             gg = LA.as_game(g)
             pos = LA.positions(gg)
             if pos:
                 ann[g["id"]] = metrics.annotate_game(gg, pos)
-                pos_by_id[g["id"]] = pos
                 analysed.append(gg)
-    # Analyse-Auswahl-Bias pruefen (Vereinsspieler analysieren oft bevorzugt Siege oder Niederlagen)
+    # Analyse-Auswahl-Bias prüfen (Vereinsspieler analysieren oft bevorzugt Siege oder Niederlagen)
     bias_warning = None
     an_scores = [g["player_score"] for g in games if g["id"] in ann and g.get("player_score") is not None]
     un_scores = [g["player_score"] for g in games if g["id"] not in ann and g.get("player_score") is not None]
@@ -721,7 +715,7 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
         if abs(diff) >= 0.14:
             bias_warning = (f"Analyse-Auswahl-Bias erkannt ({diff * 100:+.0f} % Score-Differenz zwischen "
                             f"voranalysierten und unanalysierten Online-Partien).")
-    # Fallback fuer reine Online-Gegner (Chess.com oder Lichess ohne Server-Analyse)
+    # Fallback für reine Online-Gegner (Chess.com oder Lichess ohne Server-Analyse)
     dna_online = None
     if len(otb_games) < 5 and len(analysed) < 12 and config.find_engine():
         from .. import engine as _eng
@@ -736,9 +730,8 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
                 for gg in pick:
                     if gg["id"] in loc_pos:
                         ann[gg["id"]] = metrics.annotate_game(gg, loc_pos[gg["id"]])
-                        pos_by_id[gg["id"]] = loc_pos[gg["id"]]
                         analysed.append(gg)
-                bias_warning = None  # lokale Analyse aller gewaehlten Partien ist unverzerrt
+                bias_warning = None  # lokale Analyse aller gewählten Partien ist unverzerrt
             except Exception as ex:  # noqa: BLE001 - Online-Teil bleibt auch ohne Engine nutzbar
                 from ..util import log as _log
                 _log(f"   ! Lokale Online-Analyse übersprungen: {type(ex).__name__}: {ex}")
@@ -746,9 +739,9 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
         from .. import chess_dna as _dna
         slow = [gg for gg in analysed if gg.get("speed") in ("rapid", "classical")]
         if len(slow) >= 8:
-            dna_online = _dna.build_chess_dna(ident, slow, ann, pos_by_id, source_label="Online (Schnell/Klassisch)")
+            dna_online = _dna.build_chess_dna(ident, slow, ann, source_label="Online (Schnell/Klassisch)")
         else:
-            dna_online = _dna.build_chess_dna(ident, analysed, ann, pos_by_id, source_label="Online")
+            dna_online = _dna.build_chess_dna(ident, analysed, ann, source_label="Online")
     positions = ann_positions(ann)
     # Vollbaum aus ALLEN Partien (Zaehlung wie der Spieler-Explorer), Bewertungen aus den analysierten Stichprobenpartien
     min_n = max(1, min(5, len(pool) // 400))
@@ -760,7 +753,7 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
     if len(analysed) >= 10:
         quality = {"n": len(analysed), "bias_warning": bias_warning,
                    "color_stats": {"white": metrics.color_stats(analysed, ann, True), "black": metrics.color_stats(analysed, ann, False)},
-                   "time": metrics.time_stats(analysed, ann), "key_moments": metrics.key_moments(analysed, ann, limit=6)}
+                   "key_moments": metrics.key_moments(analysed, ann, limit=6)}
     cmp = compare_trees(otb_trees, trees)
     annotate_otb_tree_with_online(otb_trees, trees)
     sigs = chessable.match_signatures(otb_games, pool, [a["username"] for a in summ["accepted"]])
@@ -775,7 +768,7 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
             for san, u in zip(g["sans"], g["ucis"]):
                 mv.append({"san": san, "uci": u, "fen": b.fen(), "cp": None, "mate": None, "exp": None, "lvl": "",
                            "tip": False, "own": b.turn == (chess.WHITE if g["is_white"] else chess.BLACK),
-                           "best": None, "best_uci": None, "clk": None, "ph": ""})
+                           "best": None, "best_uci": None, "ph": ""})
                 b.push(chess.Move.from_uci(u))
             viewer[g["id"]] = mv
         cards.append({k: g.get(k) for k in ("id", "white", "black", "result", "date", "is_white", "opponent", "opponent_elo",
@@ -787,7 +780,7 @@ def build_online_section(ident, otb_games, otb_trees, pdir, discovered: dict | N
 
 
 def _course_candidates(otb_trees) -> list[dict]:
-    """Oeffentliche Chessable-Kurse zu seinen Haupt-Eroeffnungsfamilien (nur Metadaten)."""
+    """Öffentliche Chessable-Kurse zu seinen Haupt-Eröffnungsfamilien (nur Metadaten)."""
     fams = Counter()
     for col in ("white", "black"):
         for nd in otb_trees[col]["nodes"].values():

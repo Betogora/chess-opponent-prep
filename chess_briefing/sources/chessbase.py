@@ -3,16 +3,16 @@
 Die Seite liefert die Partien eines Spielers als PGN unter
     https://players.chessbase.com/games/<Nachname>_<Vorname>.pgn
 Die Pipeline meldet sich ehrlich als Anwendung (kein Browser-User-Agent). ChessBase leitet solche Abrufe auf
-eine Bot-Pruefung um (302 -> /bot/challenge); die wird nicht umgangen. Stattdessen laedt ein normaler Browser die PGN:
-  1. (Standard) `python briefing.py receive <Spieler>` starten, Profilseite oeffnen, receiver_in_page ausfuehren:
-     die Seite schickt die PGN per Formular an den lokalen Empfaenger (receiver.py) -> inbox/chessbase_<slug>.pgn.
+eine Bot-Prüfung um (302 -> /bot/challenge); die wird nicht umgangen. Stattdessen lädt ein normaler Browser die PGN:
+  1. (Standard) `python briefing.py receive <Spieler>` starten, Profilseite öffnen, receiver_in_page ausführen:
+     die Seite schickt die PGN per Formular an den lokalen Empfänger (receiver.py) -> inbox/chessbase_<slug>.pgn.
      Kein Dialog, kein Download, kein Text durch den Agenten-Kontext.
-  2. download_in_page: Download chessbase_<slug>.pgn in den Download-Ordner, den die schnellen Stufen uebernehmen
+  2. download_in_page: Download chessbase_<slug>.pgn in den Download-Ordner, den die schnellen Stufen übernehmen
      (modes.common.pull_download). Der Browser kann dabei nachfragen (mehrere Downloads hintereinander).
   3. fetch_in_page + Speichern als inbox/chessbase_<slug>.pgn.
-Ein CAPTCHA loest immer der Nutzer selbst.
+Ein CAPTCHA löst immer der Nutzer selbst.
 
-Wiederverwendung: eine vorhandene inbox-Datei wird genutzt; ist sie aelter als config.CHESSBASE_MAX_AGE_DAYS,
+Wiederverwendung: eine vorhandene inbox-Datei wird genutzt; ist sie älter als config.CHESSBASE_MAX_AGE_DAYS,
 meldet das Protokoll "veraltet" mit Hinweis (der Lauf geht mit der alten Datei weiter).
 """
 from __future__ import annotations
@@ -31,8 +31,8 @@ def pgn_path_on_site(ident) -> str:
 
 
 def download_js(ident) -> str:
-    """Im Browser auf der ChessBase-Profilseite ausfuehren: laedt die PGN und speichert sie als Download
-    chessbase_<slug>.pgn (ohne Umweg ueber den Agenten-Kontext). Ergebnis: Zahl der Partien."""
+    """Im Browser auf der ChessBase-Profilseite ausführen: lädt die PGN und speichert sie als Download
+    chessbase_<slug>.pgn (ohne Umweg über den Agenten-Kontext). Ergebnis: Zahl der Partien."""
     return ("(async () => { const t = await (await fetch('" + pgn_path_on_site(ident) + "')).text(); "
             "const a = document.createElement('a'); "
             "a.href = URL.createObjectURL(new Blob([t], {type: 'application/x-chess-pgn'})); "
@@ -59,7 +59,7 @@ def age_days(files: list[Path]) -> float:
 def collect(ident, inbox: Path) -> tuple[str, list[dict]]:
     files = sorted(inbox.glob("chessbase_*.pgn"))
     if files:
-        # \r\r\n stammt aus aelteren Windows-Speicherungen und zerlegt sonst die Kopfzeilen
+        # \r\r\n stammt aus älteren Windows-Speicherungen und zerlegt sonst die Kopfzeilen
         txt = "\n\n".join(f.read_bytes().decode("utf-8", errors="replace").replace("\r\r\n", "\n").replace("\r\n", "\n")
                           for f in files)
         age = age_days(files)
@@ -68,7 +68,7 @@ def collect(ident, inbox: Path) -> tuple[str, list[dict]]:
         if age > config.CHESSBASE_MAX_AGE_DAYS:      # weiter nutzen, aber zum Neuladen raten
             row.update(stale=True, hint=browser_hint(ident, inbox))
         return txt, [row]
-    # Direktabruf mit ehrlicher Kennung; bei Bot-Pruefung folgt der Browser-Schritt (keine Umgehung)
+    # Direktabruf mit ehrlicher Kennung; bei Bot-Prüfung folgt der Browser-Schritt (keine Umgehung)
     direct = fetch("https://players.chessbase.com" + pgn_path_on_site(ident), ttl_hours=24)
     if direct and direct.lstrip().startswith("[Event"):
         out = inbox / f"chessbase_{ident.slug}.pgn"

@@ -1,5 +1,5 @@
-"""Offline-Tests (ohne Netz, ohne Engine) fuer die Risiken, die beim Ausbau schon einmal aufgetreten sind
-oder still falsche Reports erzeugen wuerden. Start: python briefing.py selftest"""
+"""Offline-Tests (ohne Netz, ohne Engine) für die Risiken, die beim Ausbau schon einmal aufgetreten sind
+oder still falsche Reports erzeugen würden. Start: python briefing.py selftest"""
 from __future__ import annotations
 
 import json
@@ -41,7 +41,7 @@ class NamesAndGames(unittest.TestCase):
         games = G.merge(G.parse_pgn(FIX.read_text(encoding="utf-8"), morphy()))
         self.assertEqual(len(games), 2)                       # Opera-Partie doppelt -> 1, plus Paulsen-Partie
         opera = [g for g in games if g["is_white"]][0]
-        self.assertEqual(opera["date"], "1858-11-02")        # vollstaendiges Datum gewinnt
+        self.assertEqual(opera["date"], "1858-11-02")        # vollständiges Datum gewinnt
         self.assertEqual(opera["player_score"], 1.0)
 
     def test_opening_name_from_book(self):
@@ -54,18 +54,18 @@ class Engine(unittest.TestCase):
         b = chess.Board("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1")
         b.push_san("Ra8#")
         t = engine._terminal(b)
-        self.assertEqual(t["cp"], engine.MATE_CP)            # Schwarz ist matt -> positiv fuer Weiss
+        self.assertEqual(t["cp"], engine.MATE_CP)            # Schwarz ist matt -> positiv für Weiß
         self.assertEqual(t["wdl"], (1000, 0, 0))
 
     def test_chunks_are_fixed_by_position_number(self):
-        # gleiche Abschnittsgrenzen, egal welche Stellungen ausgewaehlt sind -> Ergebnis unabhaengig von der Auswahl
+        # gleiche Abschnittsgrenzen, egal welche Stellungen ausgewählt sind -> Ergebnis unabhängig von der Auswahl
         self.assertEqual(engine.chunks([0, 1, 2, 3, 4], 2), [[0, 1], [2, 3], [4]])
         self.assertEqual(engine.chunks([5, 1, 3], 2), [[1], [3], [5]])
 
     def test_suspects_only_lossy_moves_in_live_positions(self):
         def p(exp_white):   # WDL aus Weiss-Sicht mit gegebenem Erwartungswert, ohne Remisanteil
             return {"wdl": [round(1000 * exp_white), 0, 1000 - round(1000 * exp_white)], "depth": 14}
-        pos = [p(.50), p(.50), p(.60),    # 1... Schwarz verliert 0,10 in umkaempfter Stellung -> Stellungen 1, 2
+        pos = [p(.50), p(.50), p(.60),    # 1... Schwarz verliert 0,10 in umkämpfter Stellung -> Stellungen 1, 2
                p(.95), p(.99), p(.99)]    # 2... Schwarz verliert 0,04, steht aber schon bei 0,05 (entschieden)
         self.assertEqual(engine.suspects(pos), [1, 2])
         pos[0] = pos[1] = p(.20)                                                           # Schwarz steht 0,80 ...
@@ -90,7 +90,7 @@ class Engine(unittest.TestCase):
                                                              "depth": 14}}, set())), None, 0)
         self.assertEqual(sorted(base), [0, 1, 2, 3, 4, 6])          # Stellung 5 kam aus dem Cache
         self.assertEqual(sorted(deep), [3, 4])                      # 2... Sc6 verliert -> beide Stellungen tief
-        self.assertEqual({g for _, _, g in eng.calls}, {"g:base:0"})   # ein Spielschluessel -> kein ucinewgame
+        self.assertEqual({g for _, _, g in eng.calls}, {"g:base:0"})   # ein Spielschlüssel -> kein ucinewgame
         self.assertEqual([(p, d) for p, d, _ in eng.calls if d == 18], [(3, 18), (4, 18)])
         eng.calls.clear()
         _, deep = engine._run_job(eng, ("g:base:0", ucis, [0, 1, 2, 3, 4, 6], 14, 1,
@@ -102,7 +102,7 @@ class Engine(unittest.TestCase):
         import sqlite3
         from unittest import mock
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, \
-                mock.patch.object(config, "CACHE_DIR", Path(tmp)):      # Windows haelt die SQLite-Datei kurz fest
+                mock.patch.object(config, "CACHE_DIR", Path(tmp)):      # Windows hält die SQLite-Datei kurz fest
             db = sqlite3.connect(Path(tmp) / "positions.sqlite")
             db.execute("CREATE TABLE pos (k TEXT PRIMARY KEY, v TEXT)")
             db.executemany("INSERT INTO pos VALUES (?, ?)", [("sf.exe|d14|m1|8/8 w - - 0", '{"cp": 1}'),
@@ -170,7 +170,7 @@ class KeyMoments(unittest.TestCase):
                  mv(40, None, .55, 0), mv(50, "blunder", .52, .45, "Endspiel"), mv(60, None, .05, 0)]
         picks = _picks_per_game(moves, 2)
         self.assertEqual(len(picks), 2)
-        # Ply 50 ist der letzte Fehler ohne Erholung danach -> entscheidend; dazu der groesste uebrige (Ply 30)
+        # Ply 50 ist der letzte Fehler ohne Erholung danach -> entscheidend; dazu der größte übrige (Ply 30)
         self.assertEqual([(m["ply"], dec) for m, dec in picks], [(30, False), (50, True)])
 
 
@@ -181,7 +181,7 @@ class Validator(unittest.TestCase):
 
     def test_perspective_error(self):
         b = _briefing()
-        b["as_white"]["plan"][0] = dict(b["as_white"]["plan"][0], evidence=["F2"])   # Weiss-Daten im Weiss-Plan
+        b["as_white"]["plan"][0] = dict(b["as_white"]["plan"][0], evidence=["F2"])   # Weiß-Daten im Weiß-Plan
         P_, _ = validate_briefing(b, _dossier(online=False))
         self.assertTrue(any("Perspektivfehler" in p for p in P_))
 
@@ -297,7 +297,7 @@ class LichessTokens(unittest.TestCase):
 
 
 class LichessTeamGames(unittest.TestCase):
-    """Grosse Vereinsteams (Hunderte Team-Battles) liessen die Online-Suche ohne Frist laufen."""
+    """Große Vereinsteams (Hunderte Team-Battles) ließen die Online-Suche ohne Frist laufen."""
 
     def _run(self, deadline, max_tournaments):
         import json as _j
@@ -392,7 +392,7 @@ class AccountFeatures(unittest.TestCase):
     def test_username_pattern_is_weak_and_finds_name_prefixes(self):
         from chess_briefing.online import accounts as A
         self.assertTrue(A.pattern_matches("?b?u???", "Abdu_11"))
-        self.assertFalse(A.pattern_matches("?b?u???", "abdu12"))           # Laenge gehoert zum Muster
+        self.assertFalse(A.pattern_matches("?b?u???", "abdu12"))           # Länge gehört zum Muster
         self.assertTrue(A.pattern_matches("ab*", "abX"))
         self.assertEqual(A.pattern_prefixes("?b?u???", ["Abdullah", "Aksoy"]), ["abdu", "abdul", "abdull", "abdulla"])
         self.assertEqual(A.pattern_prefixes("?b?u???", ["Aksoy"]), [])      # passt nicht -> keine Suche
@@ -475,13 +475,9 @@ class ChessResults(unittest.TestCase):
         rows = [{"GameID": "777", "Rd": "3", "PGN": "1. e4 e5 2. Nf3 Nc6"}, {"GameID": "778", "Rd": "4", "PGN": "1. e4"}]
         out, empty, skipped = CR.tag_games(CR_PGN, rows, ident)
         self.assertEqual((len(out), empty, skipped), (1, 0, 1))
-        g = G.parse_pgn(out[0], ident)[0]                    # "Morphy, P." nur ueber FideId-Kopf erkannt
+        g = G.parse_pgn(out[0], ident)[0]                    # "Morphy, P." nur über FideId-Kopf erkannt
         self.assertTrue(g["is_white"])
         self.assertEqual(g["source_urls"], [f"{CR.BASE}/PartieSuche.aspx?lan=1&art=36&id=777"])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class LichessAnalysis(unittest.TestCase):
@@ -499,11 +495,6 @@ class LichessAnalysis(unittest.TestCase):
         self.assertEqual(pos[5]["best"], "g7g6")          # Stellung vor 3...Nf6??
         self.assertEqual(pos[5]["pv"][0], "g6")
         self.assertEqual(pos[-1]["cp"], engine.MATE_CP)     # Matt am Ende ohne Analyse-Eintrag
-
-    def test_time_trouble_threshold_is_relative(self):
-        from chess_briefing.metrics import trouble_threshold
-        self.assertEqual(trouble_threshold({"clocks": [5400.0], "increment_s": 30}), 543.0)  # 90+30 -> immer 10 % ohne Cap
-        self.assertEqual(trouble_threshold({"clocks": [600.0], "increment_s": 5}), 60.5)     # 10+5 -> 10 %
 
 
 class Remap(unittest.TestCase):
@@ -555,3 +546,7 @@ class Profile(unittest.TestCase):
         b["as_white"]["plan"] = [dict(s, evidence=["F1", "M1"]) for s in b["as_white"]["plan"]]
         P_, _ = validate_briefing(b, d)
         self.assertTrue(any("Eigenprofil" in p for p in P_))
+
+
+if __name__ == "__main__":
+    unittest.main()

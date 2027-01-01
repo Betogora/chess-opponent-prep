@@ -1,11 +1,11 @@
-"""Mannschaftskaempfe des Niedersaechsischen Schachverbands (nsv-online.de).
+"""Mannschaftskämpfe des Niedersächsischen Schachverbands (nsv-online.de).
 
 Ligen sind in Familien organisiert (nsv-XXYY = Verbandsebene, bezirk<N>-XXYY = Bezirke).
-Fuer jede Saison: Staffeln -> Mannschaften des Vereins -> Spielerseite /s/<id>/ mit allen
-Einsaetzen (Runde, Brett, Farbe, Gegner, DWZ, Ergebnis). Runden-PGNs (/<staffel>/<runde>/pgn/)
-enthalten meist nur Ergebnisse; wo Zuege erfasst sind, werden sie als Partie uebernommen.
+Für jede Saison: Staffeln -> Mannschaften des Vereins -> Spielerseite /s/<id>/ mit allen
+Einsätzen (Runde, Brett, Farbe, Gegner, DWZ, Ergebnis). Runden-PGNs (/<staffel>/<runde>/pgn/)
+enthalten meist nur Ergebnisse; wo Züge erfasst sind, werden sie als Partie übernommen.
 
-Andere Landesverbaende nutzen andere Systeme - hier ist der Erweiterungspunkt.
+Andere Landesverbände nutzen andere Systeme - hier ist der Erweiterungspunkt.
 """
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def _round_games_with_moves(round_uri: str, ident, ttl: float) -> list[chess.pgn
 
 
 def collect(ident, seasons_back: int = 8) -> tuple[str, list[dict], list[dict]]:
-    """-> (PGN mit Zuegen, Ergebniszeilen ohne Zuege, Protokoll)"""
+    """-> (PGN mit Zügen, Ergebniszeilen ohne Züge, Protokoll)"""
     club = (ident.dsb or {}).get("club", "")
     if not club:
         return "", [], [{"source": "nsv", "status": "uebersprungen", "detail": "kein Verein bekannt (DSB)"}]
@@ -161,7 +161,7 @@ def collect(ident, seasons_back: int = 8) -> tuple[str, list[dict], list[dict]]:
                             g.headers["Source"] = "NSV Liga-PGN"
                             g.headers["SourceURL"] = BASE + round_uri
                             pgns.append(str(g))
-    log(f"  nsv: {len(rows)} Mannschaftspartien ({', '.join(fams)}), davon {len(pgns)} mit Zuegen")
+    log(f"  nsv: {len(rows)} Mannschaftspartien ({', '.join(fams)}), davon {len(pgns)} mit Zügen")
     return "\n\n".join(pgns), rows, [{"source": "nsv", "status": "ok",
                                        "detail": f"Verein {club}; Familien {', '.join(fams)}",
                                        "games": len(pgns), "results": len(rows)}]

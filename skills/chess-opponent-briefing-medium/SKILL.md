@@ -20,7 +20,7 @@ research-deep später wiederverwendet.
 | 2 | `python briefing.py brief "<Eingabe>" --color white\|black\|both -q [--llm-plan]` | „fertig: …html“ und „Zeiten: …“ |
 | 3 | ChessBase-PGN beschaffen, nur wenn gemeldet (wie [scout-fast](../chess-opponent-scout-fast/SKILL.md#chessbase-pgn-beschaffen)), dann Schritt 2 erneut | Partien da |
 | 4 | Datengrundlage prüfen: < 5 analysierte Partien → kein Matchplan, Nutzer informieren, scout-HTML genügt | – |
-| 5 | **Stufe B (token-minimal):** Mit `.env`-Key erledigt `--llm-plan` bzw. `python briefing.py plan <slug>/briefing[_ich-weiss]`; ohne Key die kompakte `dossier.md` lesen und `matchplan.json` in einem Zug schreiben – **nur** `as_white` bzw. `as_black`, bei `both` beide Seiten | Datei da |
+| 5 | **Direkte Matchplan-Erzeugung:** Mit `.env`-Key erledigt `--llm-plan` bzw. `python briefing.py plan <slug>/briefing[_ich-weiss]`; ohne Key die kompakte `dossier.md` lesen und `matchplan.json` in einem Zug schreiben – **nur** `as_white` bzw. `as_black`, bei `both` beide Seiten | Datei da |
 | 6 | `python briefing.py validate <slug>/briefing_ich-weiss` und `python briefing.py render <slug>/briefing_ich-weiss` (beide Farben: `<slug>/briefing`) | „✓ Matchplan gültig“, HTML |
 | 7 | Bericht: Pfad, analysierte/alle Partien, Zeiten, drei Kernpunkte | – |
 

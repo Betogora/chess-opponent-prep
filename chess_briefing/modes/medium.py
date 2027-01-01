@@ -1,23 +1,22 @@
-"""Stufe chess-opponent-briefing-medium: Briefing fuer eine Farbe (oder beide) mit fester Zeitgrenze.
+"""Stufe chess-opponent-briefing-medium: Briefing für eine Farbe (oder beide) mit fester Zeitgrenze.
 
-Ablauf: Identitaet -> schnelle Quellen (ChessBase, chess-results, inbox) -> Baum und Partien aus ALLEN Partien der
-betrachteten Farbe(n) -> Stockfish nur fuer die juengsten davon (eine Farbe: 20, beide Farben: je 10; gleiche Tiefe wie
-research, gemeinsamer Cache) -> Dossier mit Belegen -> dossier.md fuer den Agenten -> HTML (zunaechst ohne Matchplan).
+Ablauf: Identität -> schnelle Quellen (ChessBase, chess-results, inbox) -> Baum und Partien aus ALLEN Partien der
+betrachteten Farbe(n) -> Stockfish nur für die jüngsten davon (eine Farbe: 20, beide Farben: je 10; gleiche Tiefe wie
+research, gemeinsamer Cache) -> Dossier mit Belegen -> dossier.md für den Agenten -> HTML (zunächst ohne Matchplan).
 Daten: output/players/<slug>/briefing/ (beide Farben) bzw. briefing_ich-weiss/, briefing_ich-schwarz/;
 Report: output/players/<slug>/briefing_<slug>[_ich-weiss|_ich-schwarz].html
 """
 from __future__ import annotations
 
-from .. import config, engine, metrics, profile as PR, ratings as R
+from .. import config, engine, metrics, paths as P, profile as PR, ratings as R
 from ..dossier import build, write_brief
 from ..identify import resolve
-from ..util import log
-from .. import paths as P
+from ..util import log, read_json
 from .common import (COLOR_DE, Deadline, Timer, browser_notes, fast_sources, game_summary, lichess_fallback,
                      newest, opponent_colors, output_dir, plain_annotation, plain_viewer, results, timed,
                      write_json_atomic)
 
-RESERVE_S = 15          # Restzeit fuer Dossier, dossier.md und HTML nach der Engine (gemessen 2–4 s)
+RESERVE_S = 15          # Restzeit für Dossier, dossier.md und HTML nach der Engine (gemessen 2–4 s)
 SIDE = {"white": "as_white", "black": "as_black"}
 
 
@@ -29,7 +28,7 @@ def run(inp: str, color: str, n_games: int = 20, budget: float = 300, depth: int
 def run_result(inp: str, color: str, n_games: int = 20, budget: float = 300, depth: int | None = None,
                workers: int | None = None, fide_id=None, federation=None, birth_year=None) -> dict:
     """color = Farbe des NUTZERS in der anstehenden Partie, oder "both" (beide Farben, je n_games/2 Partien analysiert).
-    Rueckgabe fuer den Mannschaftslauf: rc, slug, html, timing, Partien."""
+    Rückgabe für den Mannschaftslauf: rc, slug, html, timing, Partien."""
     dl, tm = Deadline(budget), Timer()
     opps = opponent_colors(color)
     per = n_games if len(opps) == 1 else max(1, n_games // 2)
@@ -87,7 +86,7 @@ def run_result(inp: str, color: str, n_games: int = 20, budget: float = 300, dep
     ann = {g["id"]: metrics.annotate_game(g, pos[g["id"]]) for g in analysed}
     d = build(ident, analysed, ann, {}, hist, tr, srclog, engine.engine_label(), depth, tree_games=col)
     d["profile"] = PR.build(ident, analysed, ann, pos, []) if analysed else None
-    # Ergebnisse ueber ALLE Partien je Farbe (ohne Engine) als eigener Beleg
+    # Ergebnisse über ALLE Partien je Farbe (ohne Engine) als eigener Beleg
     for c in opps:
         r_all = results(of(c))
         if not r_all["games"]:
@@ -111,7 +110,10 @@ def run_result(inp: str, color: str, n_games: int = 20, budget: float = 300, dep
     viewer.update({gid: plain_viewer(next(g for g in col if g["id"] == gid), a) for gid, a in plain.items()})
     write_json_atomic(out / "dossier.json", d)
     write_json_atomic(out / "viewer.json", viewer)
-    write_brief(d, out / P.AGENT_BRIEF)
+    me = PR.load_me(out)
+    PR.me_snapshot(out, me)
+    write_brief(d, out / P.AGENT_BRIEF, PR.corridor(d, me) if (me and d.get("profile")) else None,
+                extra_facts=read_json(out / "engine_checks.json", []))
     _brief_header(out / P.AGENT_BRIEF, d, sides, len(analysed), len(col))
     tm.lap("Dossier")
     from ..render.html import render_player

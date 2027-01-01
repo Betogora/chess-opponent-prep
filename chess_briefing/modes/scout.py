@@ -1,9 +1,9 @@
 """Stufe chess-opponent-scout-fast: Steckbrief ohne Engine, in Sekunden.
 
-Alle sofort verfuegbaren Partien (ChessBase, chess-results, inbox) beider Farben -> Eroeffnungsbaeume, Ergebnisse je
-Linie, Form, Partien zum Durchklicken. Keine Engine, keine Lichess-Uebertragungen, keine Online-Suche, kein Agententext:
+Alle sofort verfügbaren Partien (ChessBase, chess-results, inbox) beider Farben -> Eröffnungsbäume, Ergebnisse je
+Linie, Form, Partien zum Durchklicken. Keine Engine, keine Lichess-Übertragungen, keine Online-Suche, kein Agententext:
 die Kernpunkte bildet das Programm nach festen Regeln aus den Belegen. Die Farbe des Gegners in der anstehenden
-Partie steht oben; die andere Farbe ist ebenfalls vollstaendig enthalten.
+Partie steht oben; die andere Farbe ist ebenfalls vollständig enthalten.
 Daten: output/players/<slug>/scout/ ; Report: output/players/<slug>/scout_<slug>.html
 """
 from __future__ import annotations
@@ -18,12 +18,12 @@ from ..util import log
 from .common import (COLOR_DE, Deadline, opponent_colors, Timer, browser_notes, fast_sources, game_summary, output_dir, plain_annotation,
                      plain_viewer, results, timed, write_json_atomic)
 
-MIN_LINE_GAMES = 2      # schwaechste/staerkste Linie erst ab so vielen Partien
-MAX_LINE_PLY = 12       # Linien hoechstens bis Zug 6
+MIN_LINE_GAMES = 2      # schwächste/stärkste Linie erst ab so vielen Partien
+MAX_LINE_PLY = 12       # Linien höchstens bis Zug 6
 
 
 def trunk_lines(tree: dict, min_n: int = MIN_LINE_GAMES, max_ply: int = MAX_LINE_PLY, limit: int = 10) -> list[dict]:
-    """Seine wiederkehrenden Linien: von der Wurzel allen Zuegen folgen, die er mindestens min_n-mal gespielt hat,
+    """Seine wiederkehrenden Linien: von der Wurzel allen Zügen folgen, die er mindestens min_n-mal gespielt hat,
     und dort enden, wo es sich nicht mehr wiederholt. Einzelpartien werden nicht als 'Linie' ausgegeben."""
     nodes, out = tree["nodes"], []
 
@@ -73,7 +73,7 @@ def build_scout(ident, games: list[dict], hist: list, tr: dict, srclog: list, op
     for col in ("white", "black"):
         gs = [g for g in games if g["is_white"] == (col == "white")]
         r = results(gs)
-        # gleiche Felder wie metrics.color_stats, soweit ohne Engine bestimmbar (fuer die gemeinsamen Abschnitte)
+        # gleiche Felder wie metrics.color_stats, soweit ohne Engine bestimmbar (für die gemeinsamen Abschnitte)
         cs[col] = dict(r, phases={}, conversion={"games": 0}, resilience={"games": 0}, accuracy=None, tipping_per_game=None,
                        exp_after_opening=None, live_moves=0, mistakes=0, blunders=0)
         if not gs:
@@ -119,7 +119,7 @@ def build_scout(ident, games: list[dict], hist: list, tr: dict, srclog: list, op
             f"{sym[g['player_score']]} ({'W' if g['is_white'] else 'S'})" for g in recent)
             + f"; {sum(g['player_score'] or 0 for g in recent):g} aus {len(recent)}.", "all", "form")
 
-    # ---------------- Kernpunkte nach festen Regeln (Farbe der anstehenden Partie zuerst; opp=None: beide Farben)
+    # --- Kernpunkte nach festen Regeln (Farbe der anstehenden Partie zuerst; opp=None: beide Farben) ---
     def repertoire_point(col):
         main = lines[col][0] if lines.get(col) else None
         if main and col in f_worst and f_worst[col][0]["path"] == main["path"]:
@@ -169,7 +169,7 @@ def build_scout(ident, games: list[dict], hist: list, tr: dict, srclog: list, op
         "generated": dt.datetime.now().isoformat(timespec="minutes"), "identity": ident.to_dict(), "sources": srclog,
         "engine": None,
         "data": {"games": len(games), "first": dates[0] if dates else None, "last": dates[-1] if dates else None,
-                 "older_than_stale": old, "by_year": by_year, "with_clock": sum(1 for a in ann.values() if a["has_clock"])},
+                 "older_than_stale": old, "by_year": by_year},
         "color_stats": cs, "trees": trees, "repertoire": {f"{c}_lines": lines.get(c, []) for c in ("white", "black")},
         "team": {}, "ratings": hist, "rating_trend": tr, "key_moments": [], "online": None,
         "games": [game_summary(g, ann[g["id"]]) for g in games], "facts": facts.items, "briefing": b,

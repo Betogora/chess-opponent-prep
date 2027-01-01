@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""chess-opponent-prep - Kommandozeile fuer die drei Stufen der Gegnervorbereitung.
+"""Schach-DNA (Prep) – Kommandozeile für die drei Stufen der Gegnervorbereitung.
 
 Einrichten (einmalig):
   python -m pip install -r requirements.txt
   python briefing.py setup        Stockfish (offizielles Release) nach tools/stockfish laden
-  python briefing.py doctor       Python, Pakete, Engine, Netz, Schreibrechte pruefen
+  python briefing.py doctor       Python, Pakete, Engine, Netz, Schreibrechte prüfen
   python briefing.py selftest     Offline-Tests
 
 Stufe 1 - chess-opponent-scout-fast (Steckbrief ohne Engine, Sekunden):
   python briefing.py scout "<FIDE-ID | Name | Profil-Link>" --color white|black [--budget 90]
-      --color = DEINE Farbe. Alle schnell verfuegbaren Partien (ChessBase, chess-results, inbox) beider Farben,
+      --color = DEINE Farbe. Alle schnell verfügbaren Partien (ChessBase, chess-results, inbox) beider Farben,
       seine Farbe oben -> output/players/<slug>/scout_<slug>.html
 
-Stufe 2 - chess-opponent-briefing-medium (eine Farbe oder beide, Engine fuer die juengsten Partien, Zeitgrenze):
+Stufe 2 - chess-opponent-briefing-medium (eine Farbe oder beide, Engine für die jüngsten Partien, Zeitgrenze):
   python briefing.py brief "<FIDE-ID | Name | Profil-Link>" --color white|black|both [--games 20] [--budget 300]
       -> output/players/<slug>/briefing_ich-weiss/ (dossier.json, dossier.md) + briefing_<slug>_ich-weiss.html;
       beide Farben ohne Zusatz: briefing/ + briefing_<slug>.html. Danach matchplan.json schreiben,
@@ -22,22 +22,22 @@ Mannschaft - chess-opponent-team-prep (ruft je Spieler eine der drei Stufen auf)
   python briefing.py team "<Ligaserver-Mannschaftsseite | team.json | Spieler ...>" --stage scout|briefing|research
       [--boards 101-108] [--color white|black|both | --board1 white|black]
       -> output/teams/<mannschaft>/team_<mannschaft>_<stufe>.html (Spieler oben umschaltbar)
-  python briefing.py team-render <mannschaft> --stage ...   Mannschaftsseite nach neuen Matchplaenen neu bauen
+  python briefing.py team-render <mannschaft> --stage ...   Mannschaftsseite nach neuen Matchplänen neu bauen
 
 ChessBase-Partien (alle Stufen):
   python briefing.py receive "<Spieler>" [--timeout 180]
-      lokaler Empfaenger; den ausgegebenen Befehl auf der ChessBase-Profilseite im Browser ausfuehren ->
+      lokaler Empfänger; den ausgegebenen Befehl auf der ChessBase-Profilseite im Browser ausführen ->
       output/players/<slug>/inbox/chessbase_<slug>.pgn (kein Dialog). Vorhandene Dateien werden wiederverwendet (7 Tage).
 
 Stufe 3 - chess-opponent-research-deep (volle Recherche):
   python briefing.py prepare "<FIDE-ID | Name | Profil-Link>" [...] [--fide-id N] [--fed GER] [--depth 18]
       Identifizieren, Partien sammeln, Stockfish, Kennzahlen, Online-Accounts -> output/players/<slug>/research/ (dossier.json, dossier.md)
   python briefing.py line <slug> "1.e4 c5 2.d4 ..." --scope white|black|all
-      Theorie-Linie mit Stockfish pruefen und als Beleg E<n> ablegen
+      Theorie-Linie mit Stockfish prüfen und als Beleg E<n> ablegen
   python briefing.py profile <slug> [...]
       nur das Spielerprofil neu rechnen (aus dem Cache)
   python briefing.py validate <slug>[/briefing | /briefing_ich-weiss] [--remap] [--restamp]
-      matchplan.json pruefen (<slug> allein = research-deep) (Perspektive, Belege, Online/Turnier-Trennung, geaenderte Belege)
+      matchplan.json prüfen (<slug> allein = research-deep) (Perspektive, Belege, Online/Turnier-Trennung, geänderte Belege)
   python briefing.py render <slug>[/scout | /briefing | /briefing_ich-weiss] [...] [--no-me]
       output/players/<slug>/research_<slug>.html erzeugen;
       --no-me: ohne Zielkorridor aus me.json (zum Weitergeben)
@@ -46,7 +46,7 @@ Pflege und Weitergabe:
   python briefing.py course-add "<Suche>" --family "e4 c5 d4 cxd4 c3" --color white [--id N] [--decision "..."]
   python briefing.py pack         Zip ohne private Daten nach dist/
   python briefing.py migrate      alte Datei- und Ordnernamen (vor 1.1) umstellen und Reports neu rendern
-  (prep.py ist ein gleichwertiger Kurzname fuer briefing.py)
+  (prep.py ist ein gleichwertiger Kurzname für briefing.py)
 """
 from __future__ import annotations
 
@@ -70,11 +70,11 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true", help="Engine-Cache ignorieren")
     p.add_argument("--no-nsv", action="store_true")
     p.add_argument("--seasons", type=int, default=8)
-    p.add_argument("--no-online", action="store_true", help="Online-Account-Suche ueberspringen")
-    p.add_argument("--llm-plan", action="store_true", help="Stufe B: matchplan.json per Single-Shot-API erzeugen (Fallback: Auto-Kurzplan)")
-    p.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
+    p.add_argument("--no-online", action="store_true", help="Online-Account-Suche überspringen")
+    p.add_argument("--llm-plan", action="store_true", help="matchplan.json per Single-Shot-API erzeugen (Fallback: Auto-Kurzplan)")
+    p.add_argument("-q", "--quiet", action="store_true", help="Fortschritts- und Detailzeilen unterdrücken")
     for name, budget, hlp in (("scout", 90, "Stufe scout-fast: Steckbrief ohne Engine"),
-                              ("brief", 300, "Stufe briefing-medium: eine Farbe, Engine fuer die juengsten Partien")):
+                              ("brief", 300, "Stufe briefing-medium: eine Farbe, Engine für die jüngsten Partien")):
         q = sub.add_parser(name, help=hlp)
         q.add_argument("input")
         q.add_argument("--color", required=True, choices=["white", "black", "both"],
@@ -83,12 +83,12 @@ def main(argv=None) -> int:
         q.add_argument("--fide-id", type=int)
         q.add_argument("--fed")
         q.add_argument("--birth-year", type=int)
-        q.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
+        q.add_argument("-q", "--quiet", action="store_true", help="Fortschritts- und Detailzeilen unterdrücken")
         if name == "brief":
-            q.add_argument("--games", type=int, default=20, help="so viele juengste Partien analysieren (Standard 20)")
+            q.add_argument("--games", type=int, default=20, help="so viele jüngste Partien analysieren (Standard 20)")
             q.add_argument("--depth", type=int)
             q.add_argument("--workers", type=int)
-            q.add_argument("--llm-plan", action="store_true", help="Stufe B: matchplan.json per Single-Shot-API erzeugen (Fallback: Auto-Kurzplan)")
+            q.add_argument("--llm-plan", action="store_true", help="matchplan.json per Single-Shot-API erzeugen (Fallback: Auto-Kurzplan)")
     tm = sub.add_parser("team", help="Skill chess-opponent-team-prep: ganze Mannschaft mit einer Stufe vorbereiten")
     tm.add_argument("sources", nargs="+", help="Ligaserver-Mannschaftsseite, team.json oder mehrere Spieler-Eingaben")
     tm.add_argument("--stage", required=True, choices=["scout", "briefing", "research", "medium"],
@@ -100,12 +100,12 @@ def main(argv=None) -> int:
     tm.add_argument("--team", default="", help="Mannschaftsname (überschreibt den erkannten)")
     tm.add_argument("--budget", type=float, help="Zeitgrenze je Spieler in Sekunden (scout 90, briefing 300)")
     tm.add_argument("--games", type=int, default=20, help="briefing: analysierte Partien je Spieler (beide Farben: je die Hälfte)")
-    tm.add_argument("--llm-plan", action="store_true", help="Stufe B: matchplan.json je Spieler per Single-Shot-API erzeugen")
-    tm.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
-    pl = sub.add_parser("plan", help="Stufe B: matchplan.json per Single-Shot-API aus kompakter dossier.md erzeugen")
+    tm.add_argument("--llm-plan", action="store_true", help="matchplan.json je Spieler per Single-Shot-API erzeugen")
+    tm.add_argument("-q", "--quiet", action="store_true", help="Fortschritts- und Detailzeilen unterdrücken")
+    pl = sub.add_parser("plan", help="matchplan.json per Single-Shot-API aus kompakter dossier.md erzeugen")
     pl.add_argument("targets", nargs="+", help="Spieler-Ordner wie rademacher_bengt/briefing oder aflikus_chesscom")
-    pl.add_argument("--fallback-auto", action="store_true", help="ohne API-Key oder bei Fehler auf Auto-Kurzplan zurueckfallen")
-    pl.add_argument("-q", "--quiet", action="store_true", help="Fortschritts-/Detailzeilen unterdruecken (token-sparend)")
+    pl.add_argument("--fallback-auto", action="store_true", help="ohne API-Key oder bei Fehler auf Auto-Kurzplan zurückfallen")
+    pl.add_argument("-q", "--quiet", action="store_true", help="Fortschritts- und Detailzeilen unterdrücken")
     rc = sub.add_parser("receive", help="ChessBase-PGN aus dem Browser entgegennehmen (ohne Download-Dialog)")
     rc.add_argument("input")
     rc.add_argument("--fide-id", type=int)
@@ -113,11 +113,11 @@ def main(argv=None) -> int:
     tr = sub.add_parser("team-render", help="Mannschaftsseite neu bauen (nach neuen Matchplänen)")
     tr.add_argument("team", help="Ordnername unter output/teams/")
     tr.add_argument("--stage", required=True, choices=["scout", "briefing", "research", "medium"])
-    ln = sub.add_parser("line", help="Zugfolge mit Stockfish pruefen -> Beleg E<n>")
+    ln = sub.add_parser("line", help="Zugfolge mit Stockfish prüfen -> Beleg E<n>")
     ln.add_argument("slug")
     ln.add_argument("moves")
     ln.add_argument("--scope", choices=["white", "black", "all"], default="all",
-                    help="white = betrifft ihn mit Weiss (fuer as_black), black = ihn mit Schwarz (fuer as_white)")
+                    help="white = betrifft ihn mit Weiß (für as_black), black = ihn mit Schwarz (für as_white)")
     ln.add_argument("--depth", type=int, default=22)
     ca = sub.add_parser("course-add", help="Chessable-Kurs in die Signatur-Bibliothek aufnehmen")
     ca.add_argument("query")
@@ -137,7 +137,7 @@ def main(argv=None) -> int:
     r.add_argument("--no-me", action="store_true", help="neutraler Report ohne Eigenprofil (zum Weitergeben)")
     s = sub.add_parser("setup", help="Stockfish laden")
     s.add_argument("--force", action="store_true")
-    sub.add_parser("doctor", help="Umgebung pruefen")
+    sub.add_parser("doctor", help="Umgebung prüfen")
     sub.add_parser("selftest", help="Offline-Tests")
     sub.add_parser("pack", help="Zip zum Weitergeben nach dist/")
     sub.add_parser("migrate", help="alte Datei- und Ordnernamen umstellen, Reports neu rendern")
@@ -204,18 +204,14 @@ def main(argv=None) -> int:
         return 0
     from chess_briefing import pipeline
     if a.cmd == "prepare":
-        rc = pipeline.prepare_many(a.inputs, fide_id=a.fide_id, federation=a.fed, birth_year=a.birth_year,
+        slugs: list[str] = []
+        rc = pipeline.prepare_many(a.inputs, out_slugs=slugs, fide_id=a.fide_id, federation=a.fed, birth_year=a.birth_year,
                                    depth=a.depth, workers=a.workers, force=a.force,
                                    use_nsv=not a.no_nsv, seasons=a.seasons, use_online=not a.no_online)
-        if a.llm_plan:
+        if a.llm_plan and slugs:
             from chess_briefing import llm_plan
-            from chess_briefing.identify import resolve
-            for inp in a.inputs:
-                try:
-                    ident = resolve(inp, federation=a.fed, birth_year=a.birth_year, fide_id=a.fide_id)
-                    llm_plan.generate_plan(ident.slug, fallback_auto=True)
-                except Exception:  # noqa: BLE001
-                    pass
+            for s in slugs:
+                llm_plan.generate_plan(s, fallback_auto=True)
         return rc
     if a.cmd == "line":
         return pipeline.line(a.slug, a.moves, a.scope, a.depth)

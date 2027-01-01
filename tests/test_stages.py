@@ -1,4 +1,4 @@
-"""Offline-Tests fuer die schnellen Stufen scout-fast und briefing-medium (ohne Netz, ohne Engine)."""
+"""Offline-Tests für die schnellen Stufen scout-fast und briefing-medium (ohne Netz, ohne Engine)."""
 from __future__ import annotations
 
 import json
@@ -147,7 +147,7 @@ def _game(sans, white, score, date, opp="Gegner, A"):
         ucis.append(b.push_san(s).uci())
     g = {"white": "Morphy, Paul" if white else opp, "black": opp if white else "Morphy, Paul", "result": "*",
          "date": date, "event": "Test", "site": "", "round": "1", "white_elo": None, "black_elo": None, "eco": "",
-         "opening_header": "", "time_control": "", "sans": sans, "ucis": ucis, "clocks": [], "sources": ["Test"],
+         "opening_header": "", "sans": sans, "ucis": ucis, "sources": ["Test"],
          "source_urls": [], "is_white": white, "player_score": score, "opponent": opp, "opponent_elo": 1800,
          "player_elo": None}
     g["id"] = f"{date}{len(sans)}{white}{score}"

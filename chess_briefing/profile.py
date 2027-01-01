@@ -1,7 +1,7 @@
-"""Schlankes Spielerprofil auf Basis der Schach-DNA (Prep) + Eigenprofil-Zielkorridor (me.json).
+"""Spielerprofil auf Basis der Schach-DNA (Prep) sowie Zielkorridor aus dem Eigenprofil (me.json).
 
-Ersetzt das fruehere Teil-Elo-/Kalibrierungs-System vollstaendig durch die 6 entkoppelten
-Schach-DNA-Kompetenzen (10..90, getrennt fuer Weiss und Schwarz).
+Liefert die zitierbaren Profil-Belege P1..Pn (getrennt für Weiß und Schwarz) und
+berechnet optional den Spielstil-Korridor (1 = ruhig .. 5 = scharf) mit M1..Mn-Belegen.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ COL = {"white": "Weiß", "black": "Schwarz"}
 
 
 def player_elo(ident, games: list[dict]) -> float | None:
-    """Aktuelle Spielstaerke des Gegners: FIDE-Elo, sonst DWZ->Elo, sonst Median der Partie-Elos."""
+    """Aktuelle Spielstärke des Gegners: FIDE-Elo, sonst DWZ->Elo, sonst Median der Partie-Elos."""
     elo = (ident.elo or {}).get("standard")
     if elo:
         return float(elo)
@@ -72,7 +72,8 @@ def _facts(dna: dict) -> list[dict]:
 def build(ident, games: list[dict], ann: dict[str, dict], pos: dict | None = None,
           team_rows: list[dict] | None = None) -> dict:
     """Erstellt das Schach-DNA-Profil inkl. zitierbarer Belege P1..Pn."""
-    dna = chess_dna.build_chess_dna(ident, games, ann, pos)
+    _ = (pos, team_rows)  # kompatible Signatur für bestehende Aufrufer
+    dna = chess_dna.build_chess_dna(ident, games, ann)
     return {
         "elo": player_elo(ident, games),
         "dna": dna,
@@ -80,9 +81,9 @@ def build(ident, games: list[dict], ann: dict[str, dict], pos: dict | None = Non
     }
 
 
-# ---------------------------------------------------------------- Eigenprofil (me.json)
+# --- Eigenprofil (me.json) ---
 def load_me(pdir) -> dict | None:
-    """me.json (Projektwurzel, Voreinstellung) ueberlagert von output/players/<slug>/me.json (nur dieser Gegner)."""
+    """me.json (Projektwurzel, Voreinstellung) überlagert von output/players/<slug>/me.json (nur dieser Gegner)."""
     from .paths import player_root
     base = read_json(config.ROOT / "me.json") or {}
     over = read_json(player_root(Path(pdir)) / "me.json") or {}
@@ -131,7 +132,7 @@ def corridor(dossier: dict, me: dict) -> dict:
     pos_ = sk.get("positional")
     base = 3
     if tac is not None and pos_ is not None:
-        diff_pt = pos_ - tac  # positiv -> er ist im Ruhigen staerker -> scharf steuern
+        diff_pt = pos_ - tac  # positiv -> er ist im Ruhigen stärker -> scharf steuern
         if diff_pt >= 22:
             base = 5
         elif diff_pt >= 12:
@@ -183,8 +184,6 @@ def corridor(dossier: dict, me: dict) -> dict:
         hints.append(f"Er verwertet Vorteile sicher ({conv_s:.0f}/100) und Verteidigung ist nach eigener Angabe deine Schwäche: kein Material ohne Gegenwert geben.")
     if "verwertung" in weak and res_s is not None and res_s >= 60:
         hints.append(f"Er verteidigt zäh ({res_s:.0f}/100) und Verwertung ist nach eigener Angabe deine Schwäche: Vorteile einfach umsetzen.")
-    if "zeit" in weak and dna_ov.get("axes", {}).get("pace_intuition") is not None and dna_ov["axes"]["pace_intuition"] >= 25:
-        hints.append("Er spielt zügig und Zeit ist nach eigener Angabe deine Schwäche: Bedenkzeit früh einteilen.")
 
     rep = []
     trees = dossier.get("trees") or {}

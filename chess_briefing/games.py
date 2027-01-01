@@ -1,4 +1,4 @@
-"""PGN -> einheitliche Partie-Datensaetze, Zusammenfuehren mehrerer Quellen, Dubletten."""
+"""PGN -> einheitliche Partie-Datensätze, Zusammenführen mehrerer Quellen, Dubletten."""
 from __future__ import annotations
 
 import hashlib
@@ -9,8 +9,6 @@ import chess
 import chess.pgn
 
 from .util import name_key, name_matches
-
-_CLK = re.compile(r"\[%clk\s+(\d+):(\d+):(\d+(?:\.\d+)?)\]")
 
 
 def _date(h) -> str:
@@ -56,10 +54,10 @@ def parse_pgn(text: str, ident) -> list[dict]:
 
 
 def record(g: chess.pgn.Game, is_white: bool) -> dict | None:
-    """Partie-Datensatz aus Sicht einer Seite (is_white); None bei illegalen Zuegen oder < 2 Halbzuegen."""
+    """Partie-Datensatz aus Sicht einer Seite (is_white); None bei illegalen Zügen oder < 2 Halbzügen."""
     h = g.headers
     board = g.board()
-    sans, ucis, clocks = [], [], []
+    sans, ucis = [], []
     for node in g.mainline():
         mv = node.move
         if mv not in board.legal_moves:
@@ -67,8 +65,6 @@ def record(g: chess.pgn.Game, is_white: bool) -> dict | None:
         sans.append(board.san(mv))
         ucis.append(mv.uci())
         board.push(mv)
-        m = _CLK.search(node.comment or "")
-        clocks.append(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None)
     if len(sans) < 2:
         return None
     res = h.get("Result", "*")
@@ -81,9 +77,7 @@ def record(g: chess.pgn.Game, is_white: bool) -> dict | None:
         "round": h.get("Round", ""),
         "white_elo": _int(h.get("WhiteElo")), "black_elo": _int(h.get("BlackElo")),
         "eco": h.get("ECO", ""), "opening_header": h.get("Opening", ""),
-        "time_control": h.get("TimeControl", ""),
         "sans": sans, "ucis": ucis,
-        "clocks": clocks if any(c is not None for c in clocks) else [],
         "sources": [h.get("Source", "PGN")],
         "source_urls": [u for u in [h.get("SourceURL") or h.get("GameURL")] if u and u.startswith("http")],
         "is_white": is_white,
@@ -105,7 +99,7 @@ def _key(g: dict) -> tuple:
 
 
 def merge(games: list[dict]) -> list[dict]:
-    """Dubletten zusammenfuehren: gleicher Monat, gleicher Gegner-Nachname, gleiche Farbe, gleiche ersten 16 Halbzuege."""
+    """Dubletten zusammenführen: gleicher Monat, gleicher Gegner-Nachname, gleiche Farbe, gleiche ersten 16 Halbzüge."""
     merged: dict[tuple, dict] = {}
     for g in games:
         k = _key(g)
@@ -114,11 +108,9 @@ def merge(games: list[dict]) -> list[dict]:
             continue
         a = merged[k]
         keep, other = (a, g) if len(a["sans"]) >= len(g["sans"]) else (g, a)
-        if not keep["clocks"] and other["clocks"] and len(other["sans"]) == len(keep["sans"]):
-            keep["clocks"] = other["clocks"]
         if keep["event"].startswith("Round") and other["event"] and not other["event"].startswith("Round"):
             keep["event"], keep["round"] = other["event"], other["round"]
-        for f in ("white_elo", "black_elo", "eco", "opening_header", "time_control", "date"):
+        for f in ("white_elo", "black_elo", "eco", "opening_header", "date"):
             if not keep.get(f) and other.get(f):
                 keep[f] = other[f]
         if keep["result"] == "*" and other["result"] != "*":
@@ -140,15 +132,11 @@ def to_pgn(g: dict) -> str:
                  ("Round", g["round"] or "?"), ("White", g["white"]), ("Black", g["black"]),
                  ("Result", g["result"])):
         game.headers[k] = v
-    for k, v in (("WhiteElo", g["white_elo"]), ("BlackElo", g["black_elo"]), ("ECO", g["eco"]),
-                 ("TimeControl", g["time_control"])):
+    for k, v in (("WhiteElo", g["white_elo"]), ("BlackElo", g["black_elo"]), ("ECO", g["eco"])):
         if v:
             game.headers[k] = str(v)
     game.headers["Source"] = "; ".join(g["sources"])
     node = game
-    for i, u in enumerate(g["ucis"]):
+    for u in g["ucis"]:
         node = node.add_variation(chess.Move.from_uci(u))
-        if g["clocks"] and i < len(g["clocks"]) and g["clocks"][i] is not None:
-            c = int(g["clocks"][i])
-            node.comment = f"[%clk {c // 3600}:{c % 3600 // 60:02d}:{c % 60:02d}]"
     return str(game)

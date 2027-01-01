@@ -1,9 +1,8 @@
 """Lichess-Broadcasts eines FIDE-Spielers.
 
 Die Seite https://lichess.org/fide/{id}/{slug} listet die Turniere, in denen der Spieler
-uebertragen wurde. Je Turnier wird das komplette Broadcast-PGN geladen
+übertragen wurde. Je Turnier wird das komplette Broadcast-PGN geladen
 (https://lichess.org/api/broadcast/{tourId}.pgn) und nach FIDE-ID bzw. Name gefiltert.
-Broadcast-PGNs enthalten oft [%clk]-Angaben (Bedenkzeit) - die nutzt die Zeitanalyse.
 """
 from __future__ import annotations
 
@@ -78,5 +77,5 @@ def collect(ident) -> tuple[str, list[dict]]:
         report.append({"source": "lichess", "status": "ok", "detail": tour.get("name"),
                        "games": hits, "without_moves": empty,
                        "url": f"https://lichess.org/broadcast/{tour.get('slug', '-')}/{tour['id']}"})
-        log(f"  lichess: {tour.get('name')}: {hits} Partien" + (f", {empty} ohne Zuege" if empty else ""))
+        log(f"  lichess: {tour.get('name')}: {hits} Partien" + (f", {empty} ohne Züge" if empty else ""))
     return "\n\n".join(pgn_parts), report

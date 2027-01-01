@@ -1,4 +1,4 @@
-/* chess-opponent-briefing - Report-Ergaenzungen auf Basis von toolbox-ui.css (tb-*). Prefix: cb- */
+/* Schach-DNA (Prep) – Report-Ergänzungen auf Basis von toolbox-ui.css (tb-*). Prefix: cb- */
 :root {
   --c-white: var(--brand-primary);
   --c-black: var(--brand-accent);
@@ -9,7 +9,7 @@
   --lvl-inaccuracy: #56b4e9;
   --lvl-mistake: #e69f00;
   --lvl-blunder: #df5353;
-  /* Schach-DNA Weiss vs. Schwarz (Weiss deutlich heller, beide gut lesbar) */
+  /* Schach-DNA Weiß vs. Schwarz (Weiß deutlich heller, beide gut lesbar) */
   --dna-white: #5b84a8;
   --dna-white-fill: #ffffff;
   --dna-black: #111827;
@@ -36,7 +36,6 @@ body { font-size: .9375rem; }
 .cb-head { display: grid; gap: 1rem; }
 .cb-head__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
 .cb-head h1 { font-size: 2.25rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.025em; color: var(--primary); }
-.cb-headline { max-width: 60ch; font-size: 1.0625rem; line-height: 1.5; color: var(--foreground); }
 .cb-chips { display: flex; flex-wrap: wrap; gap: .375rem; }
 .cb-ratings { display: flex; gap: .5rem; }
 .cb-ratings .tb-stat { min-width: 6.5rem; padding: .6rem .85rem; }
@@ -56,7 +55,6 @@ body { font-size: .9375rem; }
 .cb-section > header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .5rem 1rem; padding-bottom: .6rem; border-bottom: 2px solid var(--border); }
 .cb-section > header h2 { font-size: 1.375rem; line-height: 1.6rem; font-weight: 650; letter-spacing: -0.015em; }
 .cb-section > header p { color: var(--muted-foreground); font-size: .8125rem; max-width: 60ch; }
-.cb-sub { font-size: 1rem; font-weight: 650; margin-top: .25rem; }
 
 /* Belege */
 .cb-ev { display: inline-flex; flex-wrap: wrap; gap: .25rem; margin-top: .4rem; }
@@ -69,7 +67,7 @@ body { font-size: .9375rem; }
 .cb-board svg { display: block; width: 100%; height: 100%; }
 .cb-board .coord { font: 600 2.4px var(--btb-font-sans); }
 
-/* ---------- Eroeffnungsbaum */
+/* ---------- Eröffnungsbaum */
 .cb-explorer { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 @media (max-width: 760px) { .cb-explorer { grid-template-columns: 1fr; } .cb-explorer .cb-board { max-width: 24rem; } }
 .cb-crumbs { display: flex; flex-wrap: wrap; gap: .2rem; align-items: center; font-family: var(--btb-font-mono); font-size: .8125rem; }
@@ -89,14 +87,6 @@ body { font-size: .9375rem; }
 .cb-golist { display: grid; gap: .3rem; margin-top: .35rem; }
 .cb-golink { justify-content: space-between; gap: .75rem; width: 100%; text-align: left; }
 .cb-golink__meta { color: var(--muted-foreground); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-
-.cb-tree { font-size: .8125rem; line-height: 1.6; }
-.cb-tree ul { padding-left: 1rem; border-left: 1px dashed var(--border-strong); margin-left: .3rem; }
-.cb-tree > ul { border: 0; padding: 0; margin: 0; }
-.cb-tree li { list-style: none; }
-.cb-tree .m { font-family: var(--btb-font-mono); font-weight: 650; }
-.cb-tree .s { color: var(--subtle-foreground); font-variant-numeric: tabular-nums; }
-.cb-tree .o { color: var(--muted-foreground); font-style: italic; }
 
 /* ---------- Kennzahlen-Kacheln */
 .cb-tiles { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); }
@@ -122,7 +112,6 @@ body { font-size: .9375rem; }
 /* ---------- Partie-Viewer */
 .cb-viewer { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 @media (max-width: 820px) { .cb-viewer { grid-template-columns: 1fr; } .cb-viewer .cb-board { max-width: 26rem; } }
-.cb-gamelist { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .25rem; scrollbar-width: thin; }
 .cb-gcard { flex: none; display: grid; gap: .15rem; width: 11.5rem; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); text-align: left; cursor: pointer; }
 .cb-gcard:hover { border-color: color-mix(in oklab, var(--primary) 45%, transparent); }
 .cb-gcard[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
@@ -148,19 +137,14 @@ body { font-size: .9375rem; }
 .cb-mlist .mv .gl { margin-left: 1px; font-weight: 700; }
 .cb-graph svg { display: block; width: 100%; height: 5.5rem; cursor: pointer; }
 .cb-lvl-legend { display: flex; flex-wrap: wrap; gap: .25rem .9rem; font-size: .6875rem; color: var(--muted-foreground); }
-.cb-lvl-legend i { display: inline-block; width: .9rem; height: 2px; margin-right: .3rem; vertical-align: middle; }
 
 /* ---------- Kennzahlentabelle */
 .cb-table td.num, .cb-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cb-table tr.grp td { background: var(--muted); color: var(--muted-foreground); font-size: .75rem; font-weight: 650; padding-block: .4rem; }
-.cb-table td.thin { color: var(--subtle-foreground); }
-.cb-legend-list { display: grid; gap: .45rem; font-size: .8125rem; color: var(--muted-foreground); }
-.cb-legend-list b { color: var(--foreground); }
 
 .cb-foot { padding-top: 1rem; border-top: 1px solid var(--border); color: var(--subtle-foreground); font-size: .75rem; }
 
 @media print {
-  .cb-nav, .cb-vctl, .cb-gamelist, .cb-tree-actions, .cb-golist { display: none !important; }
+  .cb-nav, .cb-vctl, .cb-tree-actions, .cb-golist { display: none !important; }
   .cb-section { break-inside: auto; }
   .cb-figure, .cb-dna-card, .cb-plan-card { break-inside: avoid; }
 }
@@ -178,7 +162,6 @@ body { font-size: .9375rem; }
   .cb-section > header .tb-seg { width: 100%; }
   .cb-move { grid-template-columns: 4rem minmax(0, 1fr) 2.25rem 2.9rem 3rem; gap: .4rem; }
 }
-.cb-tree { overflow-x: auto; }
 
 /* ---------- Theme-Umschalter in der Kopfzeile */
 .cb-nav__row { display: flex; align-items: center; gap: .5rem; }
@@ -195,10 +178,6 @@ body { font-size: .9375rem; }
 .cb-g-blunder { --g: var(--lvl-blunder); }
 .cb-glyph.cb-g-inaccuracy, .cb-glyph.cb-g-mistake, .cb-glyph.cb-g-blunder { background: var(--g); }
 .cb-lvl-legend span { display: inline-flex; align-items: center; }
-.cb-lvlbadge { display: inline-flex; align-items: center; height: 1.375rem; padding: 0 .5rem; border-radius: 999px; font-size: .75rem; font-weight: 650; color: var(--g); background: color-mix(in oklab, var(--g) 14%, transparent); }
-.cb-g-inaccuracy-text { color: var(--lvl-inaccuracy) !important; }
-.cb-g-mistake-text { color: var(--lvl-mistake) !important; }
-.cb-g-blunder-text { color: var(--lvl-blunder) !important; }
 .cb-glyphcount { display: inline-flex; align-items: center; gap: .2rem; margin-right: .45rem; font-size: .75rem; font-weight: 650; color: var(--g); font-variant-numeric: tabular-nums; }
 .cb-glyphcount i { display: inline-grid; place-items: center; min-width: 1.05rem; height: 1.05rem; padding: 0 .15rem; border-radius: 999px; background: var(--g); color: #fff; font: 700 .5625rem/1 var(--btb-font-sans); }
 
@@ -231,18 +210,13 @@ body { font-size: .9375rem; }
 .cb-acct ul { margin: 0 0 0 1.1rem; list-style: disc; display: grid; gap: .15rem; }
 .cb-ontag { display: inline-flex; align-items: center; gap: .3rem; width: fit-content; padding: .1rem .5rem; border: 1px dashed var(--online-line); border-radius: 999px; color: var(--online); font-size: .6875rem; font-weight: 650; }
 .cb-ontag--sm { padding: 0 .4rem; }
-.cb-badge--online { background: color-mix(in oklab, var(--online) 12%, transparent); color: var(--online); border-color: transparent; }
 .cb-segs { display: flex; flex-wrap: wrap; gap: .5rem; }
-.cb-onl { color: var(--online); font-weight: 650; }
 .cb-gcard--online { border: 1px dashed var(--online-line); }
 @media (max-width: 560px) { .cb-segs { width: 100%; } .cb-segs .tb-seg { width: 100%; } }
 
-/* ---------- Kopf: Flagge, einzeilige Warnung */
+/* ---------- Kopf: Flagge */
 .cb-fed { padding-inline: .45rem; }
 .cb-flag { width: 1.25rem; height: .85rem; border-radius: 2px; box-shadow: 0 0 0 1px var(--border); display: block; }
-.cb-caveat { gap: .3rem; max-width: 100%; min-width: 0; }
-.cb-caveat > svg { width: .8rem; height: .8rem; flex: none; }
-.cb-caveat > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* ---------- Engine-Bewertung: Chip (tb-chip) mit Icon und Zahl; unter dem Brett (Desktop), daneben (mobil) */
 .cb-boardwrap { display: grid; gap: .5rem; align-content: start; min-width: 0; }
@@ -250,10 +224,9 @@ body { font-size: .9375rem; }
 .cb-eval[hidden] { display: none; }
 .cb-eval > svg { color: var(--muted-foreground); }
 .cb-eval__value { font-family: var(--btb-font-mono, ui-monospace, monospace); font-size: .9375rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-.cb-moment__badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; justify-content: flex-end; }
 @media (max-width: 760px) { .cb-boardwrap--side { grid-template-columns: minmax(0, 1fr) auto; align-items: start; } }
 
-/* ---------- Schach-DNA (Weiss vs. Schwarz Spinnennetz + Zahlenblock darunter) */
+/* ---------- Schach-DNA (Weiß vs. Schwarz Spinnennetz + Zahlenblock darunter) */
 .cb-dna { display: grid; gap: 1.25rem 1.5rem; grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); align-items: start; }
 @media (max-width: 860px) { .cb-dna { grid-template-columns: 1fr; } .cb-dna-radar { max-width: 26rem; margin-inline: auto; width: 100%; } }
 .cb-dna-radar { margin: 0; padding: .6rem .5rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
@@ -296,7 +269,7 @@ body { font-size: .9375rem; }
 .cb-dna-online-note { margin-top: .15rem; padding: .55rem .8rem; border: 1px dashed var(--online-line); border-radius: var(--radius-md); background: var(--online-soft); font-size: .8125rem; color: var(--muted-foreground); }
 .cb-dna-warn { padding: .5rem .8rem; border-radius: var(--radius-md); background: var(--warning-soft); color: var(--foreground); font-size: .8125rem; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); }
 
-/* Umschalter Gesamtübersicht / Er hat Weiss / Er hat Schwarz */
+/* Umschalter Gesamtübersicht / Er hat Weiß / Er hat Schwarz */
 .cb-page[data-dna-view="white"] .dna-poly--b,
 .cb-page[data-dna-view="white"] .dna-dot--b,
 .cb-page[data-dna-view="white"] .dna-val--b,
@@ -321,7 +294,7 @@ body { font-size: .9375rem; }
 .cb-planbullet { display: grid; gap: .2rem; padding-left: .85rem; position: relative; font-size: .875rem; line-height: 1.48; color: var(--foreground); }
 .cb-planbullet::before { content: ""; position: absolute; left: 0; top: .52rem; width: .35rem; height: .35rem; border-radius: 999px; background: var(--primary); }
 .cb-planbullet strong { font-weight: 700; color: var(--foreground); }
-.cb-planbullet .cb-ev { margin-top: .15rem; }
+.cb-planbullet__online { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .1rem; font-size: .8125rem; color: var(--muted-foreground); }
 
 /* ---------- Spielertypen-Dropdown unter dem Spielerprofil */
 .cb-arch-dropdown { margin-top: .25rem; }

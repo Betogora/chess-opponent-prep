@@ -3,7 +3,7 @@
 Quellen (ohne Login):
   * Lichess FIDE-Spiegel  https://lichess.org/api/fide/player/{id}  und  ?q=<name>
   * DSB-Spielersuche      https://www.schachbund.de/dwz-spieler.html?search=<name>  (Cookie dwzc=1)
-ChessBase-Profilseiten sind hinter einer Bot-Pruefung; aus dem Link wird nur der Name gelesen.
+ChessBase-Profilseiten sind hinter einer Bot-Prüfung; aus dem Link wird nur der Name gelesen.
 """
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class AmbiguousPlayer(Exception):
         self.candidates = candidates
 
 
-# ---------------------------------------------------------------- Eingabe parsen
+# --- Eingabe parsen ---
 def parse_input(text: str) -> dict:
     t = text.strip()
     if re.fullmatch(r"\d{4,10}", t):
@@ -88,7 +88,7 @@ def parse_input(text: str) -> dict:
     return {"kind": "name", "last": t, "first": ""}
 
 
-# ---------------------------------------------------------------- FIDE (Lichess-Spiegel)
+# --- FIDE (Lichess-Spiegel) ---
 def fide_player(fide_id: int) -> dict | None:
     txt = fetch(f"https://lichess.org/api/fide/player/{fide_id}", ttl_hours=72)
     if not txt:
@@ -116,7 +116,7 @@ def _split_fide_name(name: str) -> tuple[str, str]:
     return parts[-1], " ".join(parts[:-1])
 
 
-# ---------------------------------------------------------------- DSB
+# --- DSB ---
 def dsb_search(last: str, first: str = "") -> list[dict]:
     q = f"{last},{first}" if first else last
     s = session()
@@ -145,7 +145,7 @@ def dsb_search(last: str, first: str = "") -> list[dict]:
     return rows
 
 
-# ---------------------------------------------------------------- Aufloesung
+# --- Auflösen ---
 def resolve(text: str, federation: str | None = None, birth_year: int | None = None,
             fide_id: int | None = None) -> Identity:
     p = parse_input(text)
@@ -161,7 +161,7 @@ def resolve(text: str, federation: str | None = None, birth_year: int | None = N
         if not rec:
             raise AmbiguousPlayer(f"FIDE-ID {p['fide_id']} nicht gefunden.", [])
         ident.confidence = "sicher"
-        ident.notes.append(f"FIDE-ID {p['fide_id']} direkt aufgeloest.")
+        ident.notes.append(f"FIDE-ID {p['fide_id']} direkt aufgelöst.")
     else:
         last, first = p["last"], p["first"]
         cands = fide_search(f"{first} {last}".strip()) or fide_search(last)
@@ -179,14 +179,14 @@ def resolve(text: str, federation: str | None = None, birth_year: int | None = N
             if len(ger) == 1 and not federation:
                 rec = ger[0]
                 ident.confidence = "wahrscheinlich"
-                ident.notes.append("Mehrere FIDE-Namensgleiche; GER-Spieler gewaehlt.")
+                ident.notes.append("Mehrere FIDE-Namensgleiche; GER-Spieler gewählt.")
                 ident.alternatives = [c for c in strong if c is not rec]
             else:
                 raise AmbiguousPlayer("Mehrere Spieler passen auf den Namen.", strong)
         else:
             ident.last, ident.first = last, first
             ident.confidence = "unsicher"
-            ident.notes.append("Kein FIDE-Eintrag gefunden; Identitaet nur ueber den Namen.")
+            ident.notes.append("Kein FIDE-Eintrag gefunden; Identität nur über den Namen.")
 
     if rec:
         ident.fide_id = rec["id"]
@@ -197,7 +197,7 @@ def resolve(text: str, federation: str | None = None, birth_year: int | None = N
         ident.fide_inactive = bool(rec.get("inactive"))
         ident.elo = {k: rec[k] for k in ("standard", "rapid", "blitz") if rec.get(k)}
 
-    # DSB: Verein und DWZ (nur fuer GER oder ohne FIDE-Eintrag sinnvoll)
+    # DSB: Verein und DWZ (nur für GER oder ohne FIDE-Eintrag sinnvoll)
     if ident.federation in ("GER", "") and ident.last:
         rows = [r for r in dsb_search(ident.last, ident.first)
                 if name_matches(r["name"], ident.last, ident.first) == "strong"]

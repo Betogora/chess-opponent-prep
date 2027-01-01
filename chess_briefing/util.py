@@ -15,13 +15,13 @@ from . import __version__
 from .config import CACHE_DIR
 
 # Ehrliche App-Kennung (kein Browser-User-Agent). Lichess, Chess.com und Chessable lehnen den Standard-User-Agent
-# von python-requests ab, akzeptieren aber diese Kennung. Bot-Pruefungen (ChessBase) werden nicht umgangen.
+# von python-requests ab, akzeptieren aber diese Kennung. Bot-Prüfungen (ChessBase) werden nicht umgangen.
 UA = f"chess-opponent-prep/{__version__} (personal opening-preparation tool)"
 
 _local = threading.local()          # je Thread eine Session und ein Log-Kennzeichen (parallele Gegner)
 _gates: dict[str, threading.BoundedSemaphore] = {}
 _gates_lock = threading.Lock()
-# Gleichzeitige Anfragen je Host: Lichess erlaubt nur eine (sonst 429), Chess.com vertraegt wenige parallele.
+# Gleichzeitige Anfragen je Host: Lichess erlaubt nur eine (sonst 429), Chess.com verträgt wenige parallele.
 HOST_PARALLEL = {"lichess.org": 1, "api.chess.com": 4}
 
 
@@ -46,7 +46,7 @@ def host_gate(url: str) -> threading.BoundedSemaphore:
 
 def fetch(url: str, *, ttl_hours: float = 24, binary: bool = False, method: str = "GET",
           headers: dict | None = None, cache: bool = True, timeout: int = 40):
-    """GET/POST mit Datei-Cache. Gibt Text (oder bytes) zurueck, None bei Fehler."""
+    """GET/POST mit Datei-Cache. Gibt Text (oder bytes) zurück, None bei Fehler."""
     key = hashlib.sha1(f"{method} {url}".encode()).hexdigest()[:20]
     path = CACHE_DIR / "http" / key
     if cache and path.exists() and (time.time() - path.stat().st_mtime) < ttl_hours * 3600:
@@ -140,8 +140,27 @@ _quiet = False
 _QUIET_PREFIXES = ("    ", "  online: ", "  chess-results:", "  Stockfish ", "  Stellungs-Cache:", "   · ")
 
 
+def read_dotenv(path: Path | None = None) -> dict[str, str]:
+    """Liest Schlüssel/Wert-Paare aus einer .env-Datei (Standard: Projektwurzel/.env)."""
+    from . import config
+    env_file = path or (config.ROOT / ".env")
+    vals: dict[str, str] = {}
+    if not env_file.exists():
+        return vals
+    for raw in env_file.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        v = v.strip()
+        if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+            v = v[1:-1]
+        vals[k.strip()] = v
+    return vals
+
+
 def set_quiet(q: bool) -> None:
-    """Unterdrueckt reine Fortschritts-/Detailzeilen im Log (token-sparend fuer KI-Agenten)."""
+    """Unterdrückt reine Fortschritts- und Detailzeilen im Log."""
     global _quiet
     _quiet = bool(q)
 
@@ -151,7 +170,7 @@ def is_quiet() -> bool:
 
 
 def set_log_tag(tag: str | None) -> None:
-    """Kennzeichen fuer alle Logzeilen dieses Threads (z. B. "1" bei mehreren Gegnern parallel)."""
+    """Kennzeichen für alle Logzeilen dieses Threads (z. B. "1" bei mehreren Gegnern parallel)."""
     _local.tag = tag
 
 

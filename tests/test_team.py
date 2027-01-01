@@ -1,4 +1,4 @@
-"""Offline-Tests fuer chess-opponent-team-prep und die Option beide Farben (ohne Netz, ohne Engine)."""
+"""Offline-Tests für chess-opponent-team-prep und die Option beide Farben (ohne Netz, ohne Engine)."""
 from __future__ import annotations
 
 import sys

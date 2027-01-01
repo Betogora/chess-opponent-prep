@@ -1,4 +1,4 @@
-"""Steckbrief der Stufe scout-fast (ohne Engine): exakt dieselben 3 Abschnitte wie der Hauptreport."""
+"""Steckbrief der Stufe scout-fast (ohne Engine): 3 kompakte Abschnitte (Spielerprofil, Eröffnungen, Partien)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -47,7 +47,6 @@ def scout_profile_section(d: dict, order: list[str]) -> str:
 
 def render_scout(pdir: Path, d: dict) -> Path:
     viewer = read_json(pdir / "viewer.json", {})
-    b = d.get("briefing") or {}
     opp = d["mode"]["opponent_color"]          # None = beide Farben gleichrangig
     order = [opp, "white" if opp == "black" else "black"] if opp else ["white", "black"]
     sections = [
@@ -55,5 +54,5 @@ def render_scout(pdir: Path, d: dict) -> Path:
         ("eroeffnungen", "Eröffnungen", openings_section(d)),
         ("partien", "Partien", games_section(d, viewer)),
     ]
-    return page(d, b, sections, payload_for(pdir, d, viewer, with_me=False), f"Steckbrief {d['identity']['display']}",
+    return page(d, sections, payload_for(pdir, d, viewer, with_me=False), f"Steckbrief {d['identity']['display']}",
                 P.report_path(P.player_root(pdir), "scout"), "chess-opponent-scout-fast")

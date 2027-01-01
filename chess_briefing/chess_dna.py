@@ -1,19 +1,20 @@
 """Schach-DNA (Prep) Spielerprofil (reines Python + python-chess, ohne numpy/sklearn).
 
-Vereint die Schach-DNA-Methodik (Partiesegmente angelehnt an Lichess, feinfuehlige
-tanh-Skala 50 + 40*tanh(z) auf 10..90, 5 Stil-Achsen -100..+100, 6 Archetypen per
-Softmax, strikte Weiss/Schwarz-Unterscheidung) mit der WDL-/Win%-Loss-Engine-Basis
-von chess_briefing.
+Bestimmt aus den annotierten Partien eines Spielers 6 entkoppelte Kompetenz-Scores
+(10..90 über eine tanh-Kurve relativ zum eigenen Niveau), 4 Stil-Achsen (-100..+100)
+und 6 Archetypen per Softmax – getrennt für Weiß und Schwarz.
 
-Methodische Verbesserungen:
-  * Kurzpartien (< 10 volle Zuege) zaehlen fuer Ergebnisse, nicht fuer Stil/Phasen.
-  * Win%-Loss (WDL) statt rohem ACPL in schon entschiedenen Stellungen (+8 -> +4).
-  * Entkoppelte Achsen Taktik-Schaerfe (Referenz 1,15) und Ruhige Position (Referenz 0,85):
-    keine Nullsummen-Wippe, kein Out-of-Book-Drop in Taktik, kein Endspiel-Drop in Ruhig.
-  * Endspiel-Technik ausschliesslich aus echten Endspielen (<= 6 Figuren), 0 % Damentausch.
-  * Empirical-Bayes-Glaettung (prior_weight=3) fuer Vorteils-Verwertung und Zaehigkeit.
-  * Sauberer Fallback ohne Uhrdaten: Zaehigkeit zu 100 % aus Verteidigungs-Swindle-Rate.
-  * Vertrauens-Ampel je Farbe (Belastbar >= 20, Tendenz 10-19, Duenn < 10).
+Wichtige Designentscheidungen:
+  * Kurzpartien (< 10 volle Züge) fließen in die Ergebnisbilanz, nicht in Stil/Phasen.
+  * Win%-Loss (WDL) begrenzt Ausreißer in bereits entschiedenen Stellungen (+8 -> +4).
+  * Taktik-Schärfe und Ruhige Position sind unabhängig voneinander (eigene Referenzwerte,
+    kein Out-of-Book-Drop in Taktik, kein Endspiel-Drop in Ruhig).
+  * Endspiel-Technik wertet ausschließlich echte Endspiele (<= 6 Figuren), kein früher Damentausch.
+  * Opfer erfordern Engine-Kompensation gegenüber dem reinen Materialrückstand, damit schlichte
+    Einsteller nicht als Opfer gezählt werden.
+  * Empirical-Bayes-Glättung stabilisiert kleine Stichproben bei Verwertung und Zähigkeit.
+  * Zähigkeit basiert zu 100 % auf der geretteten Punktquote nach Rückstand (ohne Uhrkomponente).
+  * Vertrauens-Ampel je Farbe: Belastbar (>= 20), Tendenz (10–19), Dünn (< 10).
 """
 from __future__ import annotations
 
@@ -24,8 +25,7 @@ from typing import Any
 
 import chess
 
-from . import config
-from .metrics import PHASES, trouble_threshold
+from .metrics import PHASES
 
 SKILL_META: list[tuple[str, str, tuple[str, ...]]] = [
     ("opening", "Eröffnung", ("Eröffnung",)),
@@ -33,7 +33,7 @@ SKILL_META: list[tuple[str, str, tuple[str, ...]]] = [
     ("positional", "Ruhige Position", ("Ruhige", "Position")),
     ("endgame", "Endspiel-Technik", ("Endspiel-", "Technik")),
     ("conversion", "Vorteils-Verwertung", ("Vorteils-", "Verwertung")),
-    ("resilience", "Zähigkeit & Uhr", ("Zähigkeit", "& Uhr")),
+    ("resilience", "Zähigkeit", ("Zähigkeit",)),
 ]
 
 AXIS_META: list[tuple[str, str, str]] = [
@@ -41,7 +41,6 @@ AXIS_META: list[tuple[str, str, str]] = [
     ("endgame_affinity", "Damen-Mittelspiel", "Endspiel-Drang"),
     ("theory_narrow", "Kreativ & Breit", "Schmale Theorie"),
     ("risk_taking", "Sicherheit & Solide", "Kompromissloses Risiko"),
-    ("pace_intuition", "Tiefer Rechner", "Intuitiver Schnellspieler"),
 ]
 
 ARCHETYPES: dict[str, dict[str, Any]] = {
@@ -49,42 +48,42 @@ ARCHETYPES: dict[str, dict[str, Any]] = {
         "name": "Der Taktische Brandstifter",
         "short": "Brandstifter",
         "tagline": "Sucht offene Schlagabtausche, Königsangriffe, Flankenstürme und Opfer-Komplikationen.",
-        "axes_ideal": {"aggression": 68.0, "endgame_affinity": -58.0, "theory_narrow": -18.0, "risk_taking": 58.0, "pace_intuition": -5.0},
+        "axes_ideal": {"aggression": 68.0, "endgame_affinity": -58.0, "theory_narrow": -18.0, "risk_taking": 58.0},
         "skills_ideal": {"opening": 56.0, "tactics": 76.0, "positional": 36.0, "endgame": 42.0, "conversion": 55.0, "resilience": 48.0},
     },
     "anakonda": {
         "name": "Die Endspiel-Anakonda",
         "short": "Anakonda",
         "tagline": "Zermürbt Gegner geduldig über Abtausch, Strukturvorteile und lange technische Endspiele.",
-        "axes_ideal": {"aggression": -55.0, "endgame_affinity": 68.0, "theory_narrow": 15.0, "risk_taking": -25.0, "pace_intuition": -10.0},
+        "axes_ideal": {"aggression": -55.0, "endgame_affinity": 68.0, "theory_narrow": 15.0, "risk_taking": -25.0},
         "skills_ideal": {"opening": 55.0, "tactics": 46.0, "positional": 70.0, "endgame": 74.0, "conversion": 76.0, "resilience": 62.0},
     },
     "theorie_scharfschuetze": {
         "name": "Der Theorie-Scharfschütze",
         "short": "Theorie-Spezialist",
-        "tagline": "Spielt ein schmales, einstudiertes Stammrepertoire mit schnellen, sicheren Eröffnungszügen.",
-        "axes_ideal": {"aggression": -15.0, "endgame_affinity": 18.0, "theory_narrow": 70.0, "risk_taking": -10.0, "pace_intuition": 28.0},
+        "tagline": "Spielt ein schmales, einstudiertes Stammrepertoire mit präzisen, sattelfesten Eröffnungszügen.",
+        "axes_ideal": {"aggression": -15.0, "endgame_affinity": 18.0, "theory_narrow": 70.0, "risk_taking": -10.0},
         "skills_ideal": {"opening": 78.0, "tactics": 48.0, "positional": 60.0, "endgame": 48.0, "conversion": 58.0, "resilience": 50.0},
     },
     "konterspieler": {
         "name": "Der Pragmatische Konterspieler",
         "short": "Konterspieler",
         "tagline": "Baut zähe Festungen, vermeidet unnötiges Risiko und bestraft gegnerisches Überziehen.",
-        "axes_ideal": {"aggression": -58.0, "endgame_affinity": 12.0, "theory_narrow": 15.0, "risk_taking": -62.0, "pace_intuition": -18.0},
+        "axes_ideal": {"aggression": -58.0, "endgame_affinity": 12.0, "theory_narrow": 15.0, "risk_taking": -62.0},
         "skills_ideal": {"opening": 58.0, "tactics": 44.0, "positional": 68.0, "endgame": 56.0, "conversion": 62.0, "resilience": 78.0},
     },
     "tempo_jaeger": {
         "name": "Der Intuitive Tempo-Jäger",
         "short": "Tempo-Jäger",
-        "tagline": "Setzt Gegner mit schnellen, praktischen Zügen und konstantem Uhrdruck unter Stress.",
-        "axes_ideal": {"aggression": 22.0, "endgame_affinity": -35.0, "theory_narrow": 15.0, "risk_taking": 25.0, "pace_intuition": 72.0},
+        "tagline": "Setzt Gegner über Entwicklungsvorsprung, Initiative und praktische Entscheidungen früh unter Druck.",
+        "axes_ideal": {"aggression": 22.0, "endgame_affinity": -35.0, "theory_narrow": 15.0, "risk_taking": 25.0},
         "skills_ideal": {"opening": 52.0, "tactics": 60.0, "positional": 55.0, "endgame": 52.0, "conversion": 58.0, "resilience": 58.0},
     },
     "universalist": {
         "name": "Der Chamäleon-Universalist",
         "short": "Universalist",
         "tagline": "Breites, unberechenbares Repertoire ohne einseitige Festlegung; flexibel in jedem Stellungstyp.",
-        "axes_ideal": {"aggression": 5.0, "endgame_affinity": 5.0, "theory_narrow": -68.0, "risk_taking": 8.0, "pace_intuition": -20.0},
+        "axes_ideal": {"aggression": 5.0, "endgame_affinity": 5.0, "theory_narrow": -68.0, "risk_taking": 8.0},
         "skills_ideal": {"opening": 65.0, "tactics": 58.0, "positional": 58.0, "endgame": 56.0, "conversion": 70.0, "resilience": 62.0},
     },
 }
@@ -98,11 +97,20 @@ _AGGRESSIVE_KEYWORDS = (
     "bird", "grob", "polish", "orangutan",
 )
 
-MIN_STYLE_PLIES = 18     # < 10 volle Zuege: nur in Ergebnisbilanz, nicht in Stil/Phasen
+MIN_STYLE_PLIES = 18     # < 10 volle Züge: nur in Ergebnisbilanz, nicht in Stil/Phasen
 COLOR_SPLIT_GAP = 18.0   # >= 18 Punkte Differenz auf einer Kompetenzachse gilt als Farb-Split
 
+# --- Kalibrierte Referenzwerte (50 Punkte = unauffälliger Normalwert) ---
+REF_OPENING_RATIO = 0.68      # Eröffnungszüge haben durch Theorie im Schnitt ~32 % weniger Verlust
+REF_SHARP_RATIO = 1.15        # In taktisch scharfen Partien sind ~15 % mehr Fehler normal
+REF_QUIET_RATIO = 0.85        # In ruhigen Partien sind ~15 % weniger Fehler normal
+REF_CONVERSION = 0.70         # Typische Gewinnquote ab klarer Führung (>= 80 % Erwartungswert)
+REF_SWINDLE = 0.24            # Typische gerettete Punktquote nach Rückstand (<= 20 % Erwartungswert)
+PRIOR_SUBSET_WEIGHT = 2.0     # Glättungsgewicht für Score-Abweichungen in Teilmengen
+PRIOR_EXTREME_WEIGHT = 3.0    # Glättungsgewicht für seltene Gewinn-/Verlust-Situationen
 
-# ---------------------------------------------------------------- Helfer
+
+# --- Helfer ---
 def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
@@ -123,11 +131,6 @@ def _smooth_score(z: float, center: float = 50.0, span: float = 40.0, lo: float 
 
 def _mean(vals: list[float]) -> float | None:
     return st.mean(vals) if vals else None
-
-
-def _exp(wdl) -> float:
-    w, d, l = wdl
-    return (w + 0.5 * d) / ((w + d + l) or 1)
 
 
 def _is_aggressive_opening(eco: str, opening_name: str) -> bool:
@@ -193,9 +196,9 @@ def _confidence_badge(n_analysed: int) -> dict[str, str]:
     return {"level": "Dünn", "badge": "tb-badge--warning"}
 
 
-# ---------------------------------------------------------------- Partie-Extraktion
-def _extract_game(g: dict, a: dict, pos: list[dict] | None) -> dict:
-    """Extrahiert alle ChessDNA-Merkmale einer bereits annotierten Partie."""
+# --- Partie-Extraktion ---
+def _extract_game(g: dict, a: dict) -> dict:
+    """Extrahiert alle Schach-DNA-Merkmale einer bereits annotierten Partie."""
     moves = a["moves"]
     is_white = bool(g["is_white"])
     player_color = chess.WHITE if is_white else chess.BLACK
@@ -250,12 +253,13 @@ def _extract_game(g: dict, a: dict, pos: list[dict] | None) -> dict:
         board.push(mv)
         gives_check = board.is_check()
 
-        # Eigene nicht-entschiedene Zuege fuer relative Partie-Fehlerquoten
+        # Eigene nicht-entschiedene Züge für relative Partie-Fehlerquoten
         if m["own"] and 0.05 <= m["exp_before"] <= 0.95:
             nd_losses.append(m["loss"] * 100.0)
             nd_cpls.append(min(500.0, float(m["cpl"])))
 
-        # Zug-Ebene Scharf vs. Ruhig im Mittelspiel: NUR Merkmale VOR dem Zug (kein Leakage durch eigenen Fehler!)
+        # Scharf vs. Ruhig nur anhand von Merkmalen VOR dem Zug messen,
+        # damit eigene Fehler die Stellungsklassifikation nicht verzerren.
         if m["own"] and ph == "Mittelspiel" and 0.05 <= m["exp_before"] <= 0.95:
             is_sharp = in_check_before or n_legal_caps >= 4 or imb_before
             loss_pct = m["loss"] * 100.0
@@ -283,22 +287,37 @@ def _extract_game(g: dict, a: dict, pos: list[dict] | None) -> dict:
         if 15 <= ply_no <= 60:
             if _non_pawn_imbalance(board):
                 imbalance_plies += 1
-            if _material(board, player_color) - _material(board, opp_color) <= -1:
-                sacrifice_streak += 1
-                if sacrifice_streak >= 8:
-                    had_sacrifice = True
+            deficit = _material(board, opp_color) - _material(board, player_color)
+            cp_after = m.get("cp_after")
+            if deficit >= 1 and cp_after is not None:
+                # Bei 1 Bauer Rückstand (-100 cp) verlangt die Engine mind. -45 cp,
+                # bei einer Leichtfigur (-300 cp) greift das -150-cp-Plateau.
+                # Ein schlichter Einsteller ohne Kompensation fällt deutlich tiefer und zählt nicht als Opfer.
+                player_cp_after = float(cp_after) * sign
+                comp_floor = max(-150.0, -deficit * 100.0 + 55.0)
+                if player_cp_after >= comp_floor:
+                    sacrifice_streak += 1
+                    if sacrifice_streak >= 3:
+                        had_sacrifice = True
+                else:
+                    sacrifice_streak = 0
             else:
                 sacrifice_streak = 0
 
         if ply_no <= 40 and not pawn_storm:
             files = [6, 7] + ([0, 1] if opp_castle_side == "Q" else [])
             for sq in board.pieces(chess.PAWN, player_color):
-                if chess.square_file(sq) in files:
+                f = chess.square_file(sq)
+                if f in files:
                     r = chess.square_rank(sq)
-                    if is_white and (r >= 4 or (r >= 3 and opp_castle_side == "K" and player_castle_side != "K")):
+                    opp_flank = (
+                        (f in (6, 7) and opp_castle_side == "K" and player_castle_side != "K")
+                        or (f in (0, 1) and opp_castle_side == "Q" and player_castle_side != "Q")
+                    )
+                    if is_white and (r >= 4 or (r >= 3 and opp_flank)):
                         pawn_storm = True
                         break
-                    if not is_white and (r <= 3 or (r <= 4 and opp_castle_side == "K" and player_castle_side != "K")):
+                    if not is_white and (r <= 3 or (r <= 4 and opp_flank)):
                         pawn_storm = True
                         break
 
@@ -312,37 +331,6 @@ def _extract_game(g: dict, a: dict, pos: list[dict] | None) -> dict:
 
     own = [m for m in moves if m["own"]]
     swings = [min(400.0, abs(m["cp_after"] - m["cp_before"])) for m in moves if 19 <= m["ply"] <= 60]
-
-    # Uhr-Kennzahlen
-    own_clk = [m for m in own if m["clock"] is not None]
-    opening_speed_ratio = pace_ratio = None
-    trouble = False
-    bn = mn = bz = mz = 0
-    if own_clk:
-        clocks_raw = g.get("clocks") or []
-        first_clk = clocks_raw[0] if clocks_raw and clocks_raw[0] else own_clk[0]["clock"]
-        open_t = [m["spent"] for m in own_clk if m["spent"] is not None and 2 <= m["move_no"] <= 10]
-        mid_t = [m["spent"] for m in own_clk if m["spent"] is not None and 11 <= m["move_no"] <= 25]
-        if open_t and mid_t and st.mean(mid_t) > 0.2:
-            opening_speed_ratio = st.mean(open_t) / st.mean(mid_t)
-        rem25 = [m["clock"] for m in own_clk if 25 <= m["move_no"] <= 35]
-        if first_clk and first_clk > 0:
-            if rem25:
-                pace_ratio = st.mean(rem25) / first_clk
-            else:
-                pace_ratio = own_clk[-1]["clock"] / first_clk
-        thr = trouble_threshold(g)
-        trouble = any(m["clock"] < thr and m["move_no"] <= 40 for m in own_clk)
-        for m in own_clk:
-            if not m["live"]:
-                continue
-            bad = m["level"] in ("mistake", "blunder")
-            if m["clock"] < thr:
-                mz += 1
-                bz += bad
-            else:
-                mn += 1
-                bn += bad
 
     game_tactical = (
         0.35 * min(captures_per_30 / 12.0, 1.5)
@@ -375,13 +363,10 @@ def _extract_game(g: dict, a: dict, pos: list[dict] | None) -> dict:
         "sharp_losses": sharp_losses, "quiet_losses": quiet_losses,
         "sharp_cpls": sharp_cpls, "quiet_cpls": quiet_cpls,
         "nd_losses": nd_losses, "nd_cpls": nd_cpls,
-        "has_clock": bool(own_clk), "clock_moves": len(own_clk),
-        "trouble": trouble, "opening_speed_ratio": opening_speed_ratio, "pace_ratio": pace_ratio,
-        "bn": bn, "mn": mn, "bz": bz, "mz": mz,
     }
 
 
-# ---------------------------------------------------------------- Aggregation & Scoring
+# --- Aggregation & Scoring ---
 def _match_archetypes(axes: dict[str, float], skills: dict[str, float]) -> dict[str, Any]:
     distances: dict[str, float] = {}
     for key, arch in ARCHETYPES.items():
@@ -389,7 +374,7 @@ def _match_archetypes(axes: dict[str, float], skills: dict[str, float]) -> dict[
         for ak, av in arch["axes_ideal"].items():
             val = axes.get(ak)
             if val is None:
-                continue  # fehlende Uhr-Achse neutral auslassen
+                continue
             diff = (val - av) / 100.0
             d2 += 1.35 * diff * diff
         for sk, sv in arch["skills_ideal"].items():
@@ -416,7 +401,7 @@ def _match_archetypes(axes: dict[str, float], skills: dict[str, float]) -> dict[
 
 
 def _phase_metrics(own_moves: list[dict]) -> tuple[dict[str, dict], str | None]:
-    """Berechnet Zahlenwerte je Lichess-Phase (inkl. Win%-Loss & ACPL)."""
+    """Berechnet Zahlenwerte je Spielphase (inkl. Win%-Loss & ACPL)."""
     out: dict[str, dict] = {}
     for ph in PHASES:
         pm = [m for m in own_moves if m["phase"] == ph]
@@ -448,7 +433,7 @@ def _phase_metrics(own_moves: list[dict]) -> tuple[dict[str, dict], str | None]:
 
 def _ratio_blend(num_loss: float | None, den_loss: float | None, num_cpl: float | None, den_cpl: float | None,
                  default: float) -> float:
-    """Robuste Verhaeltniszahl: 60 % Win%-Loss + 40 % gekappter ACPL (verhindert +8->+4 Verzerrung)."""
+    """Robuste Verhältniszahl: 60 % Win%-Loss + 40 % gekappter ACPL (mindert Ausreißer wie +8 -> +4)."""
     parts = []
     if num_loss is not None and den_loss is not None and den_loss > 0.25:
         parts.append((0.60, num_loss / den_loss))
@@ -462,7 +447,7 @@ def _ratio_blend(num_loss: float | None, den_loss: float | None, num_cpl: float 
 
 def _oob_factor(mid_loss: float | None, op_loss: float | None,
                 mid_cpl: float | None, op_cpl: float | None) -> float | None:
-    """Out-of-Book-Faktor (Mittelspiel-Verlust / Eroeffnungs-Verlust), ohne Pluszeichen."""
+    """Out-of-Book-Faktor (Mittelspiel-Verlust / Eröffnungs-Verlust), ohne Pluszeichen."""
     parts = []
     if mid_loss is not None and op_loss is not None:
         parts.append((0.60, mid_loss / max(op_loss, 0.6)))
@@ -489,6 +474,169 @@ def _drop_blend(a_loss: float | None, b_loss: float | None, d_loss: float | None
     return sum(w * v for w, v in parts) / tw
 
 
+def _compute_style_axes(stats: dict[str, float | None]) -> dict[str, float]:
+    """Berechnet die 4 normierten, brettbasierten Stil-Achsen (-100..+100)."""
+    s_tac = _lin_scale(stats["tac_int"], 0.38, 0.59)
+    s_storm = _lin_scale(stats["storm_rate"], 0.05, 0.38)
+    s_opp_c = _lin_scale(stats["opp_c_rate"], 0.08, 0.28)
+    s_vol = _lin_scale(stats["eval_vol"], 35.0, 76.0, default=0.0)
+    s_keep_q = _lin_scale(1.0 - stats["qtrade_rate"], 0.66, 0.89)
+    aggression = _clamp(0.24 * s_tac + 0.24 * s_storm + 0.18 * s_opp_c + 0.18 * s_vol + 0.16 * s_keep_q, -100.0, 100.0)
+
+    endgame_affinity = _clamp(
+        0.38 * _lin_scale(stats["qtrade_rate"], 0.11, 0.34)
+        + 0.32 * _lin_scale(stats["endgame_reach"], 0.33, 0.68)
+        + 0.30 * _lin_scale(stats["avg_moves"], 33.0, 49.0),
+        -100.0, 100.0,
+    )
+
+    s_conc = _lin_scale(stats["top2_share"], 0.32, 0.65)
+    s_low_div = _lin_scale(1.0 - stats["rep_div"], 0.03, 0.35)
+    theory_narrow = _clamp(0.60 * s_conc + 0.40 * s_low_div, -100.0, 100.0)
+
+    risk_taking = _clamp(
+        0.30 * _lin_scale(stats["agg_op_rate"], 0.30, 0.76)
+        + 0.25 * _lin_scale(stats["sac_rate"], 0.08, 0.44)
+        + 0.18 * _lin_scale(stats["late_c_rate"], 0.06, 0.39)
+        + 0.14 * s_opp_c
+        + 0.13 * _lin_scale(1.0 - stats["draw_rate"], 0.87, 1.00),
+        -100.0, 100.0,
+    )
+
+    return {
+        "aggression": round(aggression, 1),
+        "endgame_affinity": round(endgame_affinity, 1),
+        "theory_narrow": round(theory_narrow, 1),
+        "risk_taking": round(risk_taking, 1),
+    }
+
+
+def _compute_skill_scores(srows: list[dict], ph_nums: dict[str, dict], loss_nd_all: float | None,
+                          acpl_nd_all: float | None, score_overall: float, eval_after_op_cp: int | None,
+                          endgame_drop: float) -> tuple[dict[str, float], dict[str, Any]]:
+    """Berechnet die 6 entkoppelten Kompetenz-Scores (10..90) und zugehörige Rohzahlen."""
+    op_p, mid_p, end_p = ph_nums["Eröffnung"], ph_nums["Mittelspiel"], ph_nums["Endspiel"]
+    rel_op_ratio = _ratio_blend(op_p["loss_pct"], loss_nd_all, op_p["acpl_nd"], acpl_nd_all, default=REF_OPENING_RATIO)
+    z_op_rel = (REF_OPENING_RATIO - rel_op_ratio) / 0.28
+    z_op_eval = (eval_after_op_cp / 110.0) if eval_after_op_cp is not None else 0.0
+    skill_opening = _smooth_score(0.55 * z_op_rel + 0.45 * z_op_eval)
+
+    # Scharfes und ruhiges Drittel separat auswerten, damit beide Achsen gleichzeitig hoch/tief sein können.
+    sharp_g: list[dict] = []
+    quiet_g: list[dict] = []
+    if len(srows) >= 6:
+        tvals = sorted(r["game_tactical"] for r in srows)
+        q_lo = tvals[max(0, len(tvals) // 3 - 1)]
+        q_hi = tvals[min(len(tvals) - 1, (2 * len(tvals)) // 3)]
+        if q_hi > q_lo:
+            sharp_g = [r for r in srows if r["game_tactical"] >= q_hi]
+            quiet_g = [r for r in srows if r["game_tactical"] <= q_lo]
+
+    if len(sharp_g) >= 2:
+        sh_l = [x for r in sharp_g for x in r["nd_losses"]]
+        sh_c = [x for r in sharp_g for x in r["nd_cpls"]]
+    else:
+        sh_l = [x for r in srows for x in r["sharp_losses"]]
+        sh_c = [x for r in srows for x in r["sharp_cpls"]]
+    sharp_err_ratio = (
+        _ratio_blend(st.mean(sh_l), loss_nd_all, st.mean(sh_c) if sh_c else None, acpl_nd_all, default=REF_SHARP_RATIO)
+        if sh_l else None
+    )
+    z_tac_score = _smoothed_vs_baseline(sharp_g, score_overall, prior_weight=PRIOR_SUBSET_WEIGHT) / 0.16
+    if sharp_err_ratio is not None:
+        z_tac_err = (REF_SHARP_RATIO - sharp_err_ratio) / 0.28
+        skill_tactics = _smooth_score(0.55 * z_tac_err + 0.45 * z_tac_score)
+    else:
+        skill_tactics = _smooth_score(z_tac_score)
+
+    if len(quiet_g) >= 2:
+        qu_l = [x for r in quiet_g for x in r["nd_losses"]]
+        qu_c = [x for r in quiet_g for x in r["nd_cpls"]]
+    else:
+        qu_l = [x for r in srows for x in r["quiet_losses"]]
+        qu_c = [x for r in srows for x in r["quiet_cpls"]]
+    quiet_err_ratio = (
+        _ratio_blend(st.mean(qu_l), loss_nd_all, st.mean(qu_c) if qu_c else None, acpl_nd_all, default=REF_QUIET_RATIO)
+        if qu_l else None
+    )
+    z_pos_score = _smoothed_vs_baseline(quiet_g, score_overall, prior_weight=PRIOR_SUBSET_WEIGHT) / 0.16
+    if quiet_err_ratio is not None:
+        z_pos_err = (REF_QUIET_RATIO - quiet_err_ratio) / 0.24
+        skill_positional = _smooth_score(0.55 * z_pos_err + 0.45 * z_pos_score)
+    else:
+        skill_positional = _smooth_score(z_pos_score)
+
+    # Endspiel-Technik wertet nur echte Endspiele (<= 6 Figuren); früher Damentausch zählt 0 %.
+    long_g = [r for r in srows if r["endgame_reached"]]
+    z_end_score = _smoothed_vs_baseline(long_g, score_overall, prior_weight=PRIOR_SUBSET_WEIGHT) / 0.15
+    if mid_p["moves"] > 0 and end_p["moves"] > 0:
+        skill_endgame = _smooth_score(0.55 * (-endgame_drop / 0.40) + 0.45 * z_end_score)
+    else:
+        skill_endgame = _smooth_score(z_end_score)
+
+    adv_g = [r for r in srows if r["winning"] and r["score"] is not None]
+    adv_won = sum(1 for r in adv_g if r["score"] == 1.0)
+    conv_raw = (adv_won / len(adv_g)) if adv_g else None
+    conv_smooth = (adv_won + PRIOR_EXTREME_WEIGHT * REF_CONVERSION) / (len(adv_g) + PRIOR_EXTREME_WEIGHT)
+    skill_conversion = _smooth_score((conv_smooth - REF_CONVERSION) / 0.20)
+
+    # Zähigkeit basiert zu 100 % auf der geretteten Punktquote nach Rückstand (ohne Uhrkomponente).
+    dis_g = [r for r in srows if r["losing"] and r["score"] is not None]
+    dis_saved_cnt = sum(1 for r in dis_g if r["score"] >= 0.5)
+    dis_won_cnt = sum(1 for r in dis_g if r["score"] == 1.0)
+    dis_pts = sum(r["score"] for r in dis_g)
+    swin_raw = (dis_pts / len(dis_g)) if dis_g else None
+    swin_smooth = (dis_pts + PRIOR_EXTREME_WEIGHT * REF_SWINDLE) / (len(dis_g) + PRIOR_EXTREME_WEIGHT)
+    skill_resilience = _smooth_score((swin_smooth - REF_SWINDLE) / 0.18)
+
+    skills = {
+        "opening": skill_opening,
+        "tactics": skill_tactics,
+        "positional": skill_positional,
+        "endgame": skill_endgame,
+        "conversion": skill_conversion,
+        "resilience": skill_resilience,
+    }
+    details = {
+        "sharp_err_ratio": round(sharp_err_ratio, 2) if sharp_err_ratio is not None else None,
+        "quiet_err_ratio": round(quiet_err_ratio, 2) if quiet_err_ratio is not None else None,
+        "conversion": {
+            "won": adv_won, "games": len(adv_g),
+            "pct": round(100.0 * conv_raw) if conv_raw is not None else None,
+            "low_n": len(adv_g) < 5,
+        },
+        "resilience": {
+            "saved": dis_saved_cnt, "won": dis_won_cnt, "games": len(dis_g),
+            "pct": round(100.0 * swin_raw) if swin_raw is not None else None,
+            "low_n": len(dis_g) < 5,
+        },
+    }
+    return skills, details
+
+
+def _build_style_tags(top2_share: float, n_s: int, storm_rate: float, qtrade_rate: float,
+                      opp_c_rate: float, endgame_reach: float, avg_moves: float) -> list[str]:
+    """Maximal drei kurze Stil-Stichpunkte für die Profilkarte."""
+    style_tags: list[str] = []
+    if top2_share >= 0.55:
+        style_tags.append(f"Enges Repertoire: Top-2 {round(top2_share * 100)} %")
+    elif top2_share <= 0.36 and n_s >= 6:
+        style_tags.append(f"Breites Repertoire: Top-2 {round(top2_share * 100)} %")
+    if storm_rate >= 0.28:
+        style_tags.append(f"Flankensturm {round(storm_rate * 100)} %")
+    if qtrade_rate >= 0.30:
+        style_tags.append(f"Früher Damentausch {round(qtrade_rate * 100)} %")
+    elif qtrade_rate <= 0.14 and n_s >= 6:
+        style_tags.append(f"Behält Damen ({round((1 - qtrade_rate) * 100)} %)")
+    if opp_c_rate >= 0.20:
+        style_tags.append(f"Gegenrochaden {round(opp_c_rate * 100)} %")
+    if len(style_tags) < 2 and endgame_reach:
+        style_tags.append(f"Endspiel-Quote {round(endgame_reach * 100)} %")
+    if len(style_tags) < 3 and avg_moves:
+        style_tags.append(f"Ø {avg_moves:.0f} Züge")
+    return style_tags[:3]
+
+
 def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool = False) -> dict[str, Any]:
     n_all = len(rows) if all_count is None else all_count
     if not rows:
@@ -507,7 +655,7 @@ def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool
         p = sum(scored) / len(scored)
         perf = round(st.mean(opp_elos) + 800 * (p - 0.5)) if 0 < p < 1 else round(st.mean(opp_elos) + (400 if p == 1 else -400))
 
-    # Stil/Phasen nur aus Nicht-Kurzpartien (>= 10 Zuege), Fallback auf alle falls zu wenige
+    # Stil/Phasen nur aus Nicht-Kurzpartien (>= 10 Züge), Fallback auf alle falls zu wenige
     srows = [r for r in rows if r["style_ok"]] or rows
     n_s = len(srows)
     own_moves = [m for r in srows for m in r["own_moves"]]
@@ -524,16 +672,13 @@ def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool
     mistakes = sum(1 for m in own_moves if m["level"] == "mistake")
     blunders = sum(1 for m in own_moves if m["level"] == "blunder")
     errors_per_100 = round(100.0 * (mistakes + blunders) / len(live_moves), 1) if live_moves else None
-    tipping_total = sum(r["tipping"] for r in srows)
-    tipping_per_game = round(tipping_total / n_s, 2) if n_s else None
+    tipping_per_game = round(sum(r["tipping"] for r in srows) / n_s, 2) if n_s else None
 
-    # Stil-Raten
-    draw_rate = (d / len(scored)) if scored else 0.0
     fam_counts = Counter(r["family"] for r in srows)
     top2_share = sum(c for _, c in fam_counts.most_common(2)) / n_s
     rep_div = _shannon_entropy_norm(fam_counts)
     if not is_color:
-        # Ueber beide Farben getrennt berechnen, sonst kuenstlich "breit"
+        # Farbweise berechnen, damit Weiß + Schwarz gemischt nicht künstlich "breit" wirken
         c_conc, c_div = [], []
         for cw in (True, False):
             cr = [r for r in srows if r["is_white"] == cw]
@@ -545,95 +690,35 @@ def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool
             top2_share = st.mean(c_conc)
             rep_div = st.mean(c_div)
 
-    agg_op_rate = sum(r["aggressive_opening"] for r in srows) / n_s
+    storm_rate = sum(r["flank_pawn_storm"] for r in srows) / n_s
     qtrade_rate = sum(r["early_queen_trade"] for r in srows) / n_s
     opp_c_rate = sum(r["opposite_castling"] for r in srows) / n_s
-    late_c_rate = sum(r["late_no_castle"] for r in srows) / n_s
-    storm_rate = sum(r["flank_pawn_storm"] for r in srows) / n_s
-    sac_rate = sum(r["had_sacrifice"] for r in srows) / n_s
-    tac_int = st.mean(r["game_tactical"] for r in srows)
-    avg_moves = st.mean(r["total_moves"] for r in srows)
     endgame_reach = sum(r["endgame_reached"] for r in srows) / n_s
+    avg_moves = st.mean(r["total_moves"] for r in srows)
     vols = [r["eval_volatility"] for r in srows if r["eval_volatility"] is not None]
-    eval_vol = st.mean(vols) if vols else None
     mid_moves = [r["mid_move"] for r in srows if r["mid_move"] is not None]
     end_moves = [r["end_move"] for r in srows if r["end_move"] is not None]
-    avg_mid_move = round(st.mean(mid_moves), 1) if mid_moves else None
-    avg_end_move = round(st.mean(end_moves), 1) if end_moves else None
     eval_ops = [r["eval_after_opening_cp"] for r in srows if r["eval_after_opening_cp"] is not None]
     eval_after_op_cp = round(st.median(eval_ops)) if eval_ops else None
     exp_ops = [r["exp_after_opening"] for r in srows if r["exp_after_opening"] is not None]
-    exp_after_op = round(st.mean(exp_ops), 2) if exp_ops else None
 
-    # Uhr-Auswertung (nur wenn >= 10 eigene Zuege mit Uhr vorliegen)
-    clk_rows = [r for r in srows if r["has_clock"]]
-    clk_moves_total = sum(r["clock_moves"] for r in clk_rows)
-    has_clock = clk_moves_total >= 10
-    op_speeds = [r["opening_speed_ratio"] for r in clk_rows if r["opening_speed_ratio"] is not None]
-    paces = [r["pace_ratio"] for r in clk_rows if r["pace_ratio"] is not None]
-    opening_speed_ratio = st.median(op_speeds) if (has_clock and op_speeds) else None
-    pace_ratio = st.mean(paces) if (has_clock and paces) else None
-    bn = sum(r["bn"] for r in clk_rows)
-    mn = sum(r["mn"] for r in clk_rows)
-    bz = sum(r["bz"] for r in clk_rows)
-    mz = sum(r["mz"] for r in clk_rows)
-    zeitnot_ratio = None
-    if has_clock and mn >= 15 and mz >= 5:
-        r_norm = (bn + 0.5) / (mn + 10.0)
-        r_zeit = (bz + 0.5) / (mz + 10.0)
-        zeitnot_ratio = round(r_zeit / max(r_norm, 0.01), 2)
-    trouble_games = sum(1 for r in clk_rows if r["trouble"]) if has_clock else 0
+    axes = _compute_style_axes({
+        "tac_int": st.mean(r["game_tactical"] for r in srows),
+        "storm_rate": storm_rate,
+        "opp_c_rate": opp_c_rate,
+        "eval_vol": st.mean(vols) if vols else None,
+        "qtrade_rate": qtrade_rate,
+        "endgame_reach": endgame_reach,
+        "avg_moves": avg_moves,
+        "top2_share": top2_share,
+        "rep_div": rep_div,
+        "agg_op_rate": sum(r["aggressive_opening"] for r in srows) / n_s,
+        "sac_rate": sum(r["had_sacrifice"] for r in srows) / n_s,
+        "late_c_rate": sum(r["late_no_castle"] for r in srows) / n_s,
+        "draw_rate": (d / len(scored)) if scored else 0.0,
+    })
 
-    # --- 5 Stil-Achsen (-100..+100)
-    s_tac = _lin_scale(tac_int, 0.38, 0.59)
-    s_storm = _lin_scale(storm_rate, 0.05, 0.38)
-    s_opp_c = _lin_scale(opp_c_rate, 0.08, 0.28)
-    s_vol = _lin_scale(eval_vol, 35.0, 76.0, default=0.0)
-    s_keep_q = _lin_scale(1.0 - qtrade_rate, 0.66, 0.89)
-    aggression = _clamp(0.24 * s_tac + 0.24 * s_storm + 0.18 * s_opp_c + 0.18 * s_vol + 0.16 * s_keep_q, -100.0, 100.0)
-
-    endgame_affinity = _clamp(
-        0.38 * _lin_scale(qtrade_rate, 0.11, 0.34)
-        + 0.32 * _lin_scale(endgame_reach, 0.33, 0.68)
-        + 0.30 * _lin_scale(avg_moves, 33.0, 49.0),
-        -100.0, 100.0,
-    )
-
-    s_conc = _lin_scale(top2_share, 0.32, 0.65)
-    s_low_div = _lin_scale(1.0 - rep_div, 0.03, 0.35)
-    s_fast_op = _lin_scale((1.0 / opening_speed_ratio) if (opening_speed_ratio and opening_speed_ratio > 0.05) else None,
-                           1.45, 4.2, default=0.0)
-    theory_narrow = _clamp(
-        (0.45 * s_conc + 0.30 * s_low_div + 0.25 * s_fast_op) if opening_speed_ratio is not None
-        else (0.60 * s_conc + 0.40 * s_low_div),
-        -100.0, 100.0,
-    )
-
-    risk_taking = _clamp(
-        0.30 * _lin_scale(agg_op_rate, 0.30, 0.76)
-        + 0.25 * _lin_scale(sac_rate, 0.08, 0.44)
-        + 0.18 * _lin_scale(late_c_rate, 0.06, 0.39)
-        + 0.14 * s_opp_c
-        + 0.13 * _lin_scale(1.0 - draw_rate, 0.87, 1.00),
-        -100.0, 100.0,
-    )
-
-    pace_intuition = (
-        round(_clamp(0.70 * _lin_scale(pace_ratio, 0.30, 0.58) + 0.30 * s_fast_op, -100.0, 100.0), 1)
-        if pace_ratio is not None else None
-    )
-
-    axes = {
-        "aggression": round(aggression, 1),
-        "endgame_affinity": round(endgame_affinity, 1),
-        "theory_narrow": round(theory_narrow, 1),
-        "risk_taking": round(risk_taking, 1),
-        "pace_intuition": pace_intuition,
-    }
-
-    # --- 6 Kompetenz-Scores (10..90, feinfuehlige tanh-Skala)
     op_p, mid_p, end_p = ph_nums["Eröffnung"], ph_nums["Mittelspiel"], ph_nums["Endspiel"]
-    rel_op_ratio = _ratio_blend(op_p["loss_pct"], loss_nd_all, op_p["acpl_nd"], acpl_nd_all, default=0.68)
     oob_drop = round(_drop_blend(op_p["loss_pct"], mid_p["loss_pct"], loss_nd_all,
                                  op_p["acpl_nd"], mid_p["acpl_nd"], acpl_nd_all), 2)
     oob_factor = (_oob_factor(mid_p["loss_pct"], op_p["loss_pct"], mid_p["acpl_nd"], op_p["acpl_nd"])
@@ -641,117 +726,12 @@ def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool
     endgame_drop = round(_drop_blend(mid_p["loss_pct"], end_p["loss_pct"], loss_nd_all,
                                      mid_p["acpl_nd"], end_p["acpl_nd"], acpl_nd_all), 2)
 
-    # 1. Eroeffnung
-    z_op_rel = (0.68 - rel_op_ratio) / 0.28
-    z_op_eval = (eval_after_op_cp / 110.0) if eval_after_op_cp is not None else 0.0
-    skill_opening = _smooth_score(0.55 * z_op_rel + 0.45 * z_op_eval)
-
-    # 2. Taktik-Schaerfe & 3. Ruhige Position (entkoppelt: keine Wippe, kein OoB in Taktik, kein Endspiel-Drop in Ruhig)
-    sharp_g: list[dict] = []
-    quiet_g: list[dict] = []
-    if len(srows) >= 6:
-        tvals = sorted(r["game_tactical"] for r in srows)
-        q_lo = tvals[max(0, len(tvals) // 3 - 1)]
-        q_hi = tvals[min(len(tvals) - 1, (2 * len(tvals)) // 3)]
-        if q_hi > q_lo:
-            sharp_g = [r for r in srows if r["game_tactical"] >= q_hi]
-            quiet_g = [r for r in srows if r["game_tactical"] <= q_lo]
-
-    if len(sharp_g) >= 2:
-        sh_l = [x for r in sharp_g for x in r["nd_losses"]]
-        sh_c = [x for r in sharp_g for x in r["nd_cpls"]]
-    else:
-        sh_l = [x for r in srows for x in r["sharp_losses"]]
-        sh_c = [x for r in srows for x in r["sharp_cpls"]]
-    sharp_err_ratio = (
-        _ratio_blend(st.mean(sh_l), loss_nd_all, st.mean(sh_c) if sh_c else None, acpl_nd_all, default=1.15)
-        if sh_l else None
+    skills, skill_details = _compute_skill_scores(
+        srows, ph_nums, loss_nd_all, acpl_nd_all, score_overall,
+        eval_after_op_cp, endgame_drop,
     )
-    delta_sharp_vs_all = _smoothed_vs_baseline(sharp_g, score_overall, prior_weight=2.0)
-    z_tac_score = delta_sharp_vs_all / 0.16
-    if sharp_err_ratio is not None:
-        z_tac_err = (1.15 - sharp_err_ratio) / 0.28
-        skill_tactics = _smooth_score(0.55 * z_tac_err + 0.45 * z_tac_score)
-    else:
-        skill_tactics = _smooth_score(z_tac_score)
-
-    if len(quiet_g) >= 2:
-        qu_l = [x for r in quiet_g for x in r["nd_losses"]]
-        qu_c = [x for r in quiet_g for x in r["nd_cpls"]]
-    else:
-        qu_l = [x for r in srows for x in r["quiet_losses"]]
-        qu_c = [x for r in srows for x in r["quiet_cpls"]]
-    quiet_err_ratio = (
-        _ratio_blend(st.mean(qu_l), loss_nd_all, st.mean(qu_c) if qu_c else None, acpl_nd_all, default=0.85)
-        if qu_l else None
-    )
-    delta_quiet_vs_all = _smoothed_vs_baseline(quiet_g, score_overall, prior_weight=2.0)
-    z_pos_score = delta_quiet_vs_all / 0.16
-    if quiet_err_ratio is not None:
-        z_pos_err = (0.85 - quiet_err_ratio) / 0.24
-        skill_positional = _smooth_score(0.55 * z_pos_err + 0.45 * z_pos_score)
-    else:
-        skill_positional = _smooth_score(z_pos_score)
-
-    # 4. Endspiel-Technik (0 % frueher Damentausch; ausschliesslich echte Endspiele <= 6 Figuren)
-    long_g = [r for r in srows if r["endgame_reached"]]
-    delta_endgame_vs_all = _smoothed_vs_baseline(long_g, score_overall, prior_weight=2.0)
-    z_end_score = delta_endgame_vs_all / 0.15
-    if mid_p["moves"] > 0 and end_p["moves"] > 0:
-        z_end_drop = (-endgame_drop) / 0.40
-        skill_endgame = _smooth_score(0.55 * z_end_drop + 0.45 * z_end_score)
-    else:
-        skill_endgame = _smooth_score(z_end_score)
-
-    # 5. Vorteils-Verwertung (Empirical-Bayes-Glaettung mit prior_weight=3.0)
-    adv_g = [r for r in srows if r["winning"] and r["score"] is not None]
-    adv_won = sum(1 for r in adv_g if r["score"] == 1.0)
-    conv_raw = (adv_won / len(adv_g)) if adv_g else None
-    conv_smooth = (adv_won + 3.0 * 0.70) / (len(adv_g) + 3.0)
-    skill_conversion = _smooth_score((conv_smooth - 0.70) / 0.20)
-
-    # 6. Zaehigkeit (& Uhr): ohne Uhrdaten zu 100 % aus Verteidigungs-Swindle-Rate!
-    dis_g = [r for r in srows if r["losing"] and r["score"] is not None]
-    dis_saved_cnt = sum(1 for r in dis_g if r["score"] >= 0.5)
-    dis_won_cnt = sum(1 for r in dis_g if r["score"] == 1.0)
-    dis_pts = sum(r["score"] for r in dis_g)
-    swin_raw = (dis_pts / len(dis_g)) if dis_g else None
-    swin_smooth = (dis_pts + 3.0 * 0.24) / (len(dis_g) + 3.0)
-    z_swin = (swin_smooth - 0.24) / 0.18
-    if zeitnot_ratio is not None:
-        z_zeit = (1.50 - zeitnot_ratio) / 1.05
-        skill_resilience = _smooth_score(0.62 * z_swin + 0.38 * z_zeit)
-    else:
-        skill_resilience = _smooth_score(z_swin)
-
-    skills = {
-        "opening": skill_opening,
-        "tactics": skill_tactics,
-        "positional": skill_positional,
-        "endgame": skill_endgame,
-        "conversion": skill_conversion,
-        "resilience": skill_resilience,
-    }
     arch = _match_archetypes(axes, skills)
-
-    # Kompakte Stil-Stichpunkte (max. 3)
-    style_tags: list[str] = []
-    if top2_share >= 0.55:
-        style_tags.append(f"Enges Repertoire: Top-2 {round(top2_share * 100)} %")
-    elif top2_share <= 0.36 and n_s >= 6:
-        style_tags.append(f"Breites Repertoire: Top-2 {round(top2_share * 100)} %")
-    if storm_rate >= 0.28:
-        style_tags.append(f"Flankensturm {round(storm_rate * 100)} %")
-    if qtrade_rate >= 0.30:
-        style_tags.append(f"Früher Damentausch {round(qtrade_rate * 100)} %")
-    elif qtrade_rate <= 0.14 and n_s >= 6:
-        style_tags.append(f"Behält Damen ({round((1 - qtrade_rate) * 100)} %)")
-    if opp_c_rate >= 0.20:
-        style_tags.append(f"Gegenrochaden {round(opp_c_rate * 100)} %")
-    if len(style_tags) < 2 and endgame_reach:
-        style_tags.append(f"Endspiel-Quote {round(endgame_reach * 100)} %")
-    if len(style_tags) < 3 and avg_moves:
-        style_tags.append(f"Ø {avg_moves:.0f} Züge")
+    style_tags = _build_style_tags(top2_share, n_s, storm_rate, qtrade_rate, opp_c_rate, endgame_reach, avg_moves)
 
     return {
         "empty": False,
@@ -763,19 +743,18 @@ def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool
         "avg_opp_elo": avg_opp_elo,
         "performance": perf,
         "confidence": _confidence_badge(len(rows)),
-        "has_clock": has_clock,
         "skills": skills,
         "axes": axes,
         "archetype": arch,
-        "style_tags": style_tags[:3],
+        "style_tags": style_tags,
         "phase_numbers": {
             "phases": ph_nums,
             "weakest": weakest_ph,
-            "avg_mid_move": avg_mid_move,
-            "avg_end_move": avg_end_move,
+            "avg_mid_move": round(st.mean(mid_moves), 1) if mid_moves else None,
+            "avg_end_move": round(st.mean(end_moves), 1) if end_moves else None,
             "endgame_reach_pct": round(100.0 * endgame_reach),
             "eval_after_opening_cp": eval_after_op_cp,
-            "exp_after_opening": exp_after_op,
+            "exp_after_opening": round(st.mean(exp_ops), 2) if exp_ops else None,
             "oob_drop": oob_drop,
             "oob_factor": oob_factor,
             "endgame_drop": endgame_drop,
@@ -790,24 +769,10 @@ def _build_subset(rows: list[dict], all_count: int | None = None, is_color: bool
             "live_moves": len(live_moves),
             "errors_per_100": errors_per_100,
             "tipping_per_game": tipping_per_game,
-            "sharp_err_ratio": round(sharp_err_ratio, 2) if sharp_err_ratio is not None else None,
-            "quiet_err_ratio": round(quiet_err_ratio, 2) if quiet_err_ratio is not None else None,
-            "conversion": {
-                "won": adv_won, "games": len(adv_g),
-                "pct": round(100.0 * conv_raw) if conv_raw is not None else None,
-                "low_n": len(adv_g) < 5,
-            },
-            "resilience": {
-                "saved": dis_saved_cnt, "won": dis_won_cnt, "games": len(dis_g),
-                "pct": round(100.0 * swin_raw) if swin_raw is not None else None,
-                "low_n": len(dis_g) < 5,
-            },
-            "clock": {
-                "games": len(clk_rows) if has_clock else 0,
-                "trouble_games": trouble_games,
-                "errors_trouble": bz, "moves_trouble": mz,
-                "ratio": zeitnot_ratio,
-            },
+            "sharp_err_ratio": skill_details["sharp_err_ratio"],
+            "quiet_err_ratio": skill_details["quiet_err_ratio"],
+            "conversion": skill_details["conversion"],
+            "resilience": skill_details["resilience"],
         },
     }
 
@@ -820,6 +785,10 @@ def _shrink_to_overall(sub: dict, overall: dict) -> None:
     w = n / 4.0
     for k in sub["skills"]:
         sub["skills"][k] = round(w * sub["skills"][k] + (1.0 - w) * overall["skills"][k], 1)
+    for k, val in sub["axes"].items():
+        ov_val = overall["axes"].get(k)
+        if val is not None and ov_val is not None:
+            sub["axes"][k] = round(w * val + (1.0 - w) * ov_val, 1)
     sub["archetype"] = _match_archetypes(sub["axes"], sub["skills"])
 
 
@@ -850,24 +819,21 @@ def _build_color_split(white: dict, black: dict, skill_labels: dict[str, str]) -
 
 def build_chess_dna(ident, games: list[dict], ann: dict[str, dict], pos: dict[str, list[dict]] | None = None,
                     source_label: str = "Turnier") -> dict[str, Any]:
-    """Erstellt das vollstaendige ChessDNA-Profil (Gesamt, Weiss, Schwarz)."""
-    rows = [_extract_game(g, ann[g["id"]], (pos or {}).get(g["id"])) for g in games if g["id"] in ann]
+    """Erstellt das vollständige Schach-DNA-Profil (Gesamt, Weiß, Schwarz)."""
+    _ = pos  # kompatibler optionaler Parameter für bestehende Aufrufer
+    rows = [_extract_game(g, ann[g["id"]]) for g in games if g["id"] in ann]
     w_rows = [r for r in rows if r["is_white"]]
     b_rows = [r for r in rows if not r["is_white"]]
+    w_total = sum(1 for g in games if g.get("is_white"))
+    b_total = len(games) - w_total
     overall = _build_subset(rows, all_count=len(games), is_color=False)
-    white = _build_subset(w_rows, all_count=len(w_rows), is_color=True)
-    black = _build_subset(b_rows, all_count=len(b_rows), is_color=True)
+    white = _build_subset(w_rows, all_count=w_total, is_color=True)
+    black = _build_subset(b_rows, all_count=b_total, is_color=True)
     _shrink_to_overall(white, overall)
     _shrink_to_overall(black, overall)
 
-    has_clock = bool(overall.get("has_clock"))
-    skill_meta = []
-    skill_labels = {}
-    for k, lbl, lines in SKILL_META:
-        if k == "resilience" and not has_clock:
-            lbl, lines = "Zähigkeit", ("Zähigkeit",)
-        skill_meta.append({"key": k, "label": lbl, "lines": list(lines)})
-        skill_labels[k] = lbl
+    skill_meta = [{"key": k, "label": lbl, "lines": list(lines)} for k, lbl, lines in SKILL_META]
+    skill_labels = {k: lbl for k, lbl, _ in SKILL_META}
 
     split = _build_color_split(white, black, skill_labels)
     if not white.get("empty") and not black.get("empty"):
@@ -883,7 +849,6 @@ def build_chess_dna(ident, games: list[dict], ann: dict[str, dict], pos: dict[st
     return {
         "meta": {
             "source_label": source_label,
-            "has_clock": has_clock,
             "n_games": len(games),
             "n_analysed": len(rows),
             "n_white": len(w_rows),

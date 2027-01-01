@@ -4,10 +4,10 @@ output/players/<slug>/                    gemeinsam: identity.json, inbox/, anal
   scout_<slug>.html       + scout/           scout-fast
   briefing_<slug>[_ich-weiss|_ich-schwarz].html + briefing[_ich-weiss|_ich-schwarz]/   briefing-medium
   research_<slug>.html    + research/        research-deep
-  je Stufenordner: dossier.json, viewer.json, dossier.md (Vorlage fuer den Agenten), matchplan.json (vom Agenten)
+  je Stufenordner: dossier.json, viewer.json, dossier.md (Vorlage für den Agenten), matchplan.json (vom Agenten)
 output/teams/<team>/team_<team>_<stufe>.html + team_<team>_<stufe>.json
 
-Die Farbe steht nur im Namen, wenn sie den Inhalt einschraenkt: ich-weiss / ich-schwarz = Farbe des NUTZERS.
+Die Farbe steht nur im Namen, wenn sie den Inhalt einschränkt: ich-weiss / ich-schwarz = Farbe des NUTZERS.
 Alte Namen (vor 1.1: medium_als-weiss/, briefing.json, research.json, brief.md, research-Daten im Spielerordner)
 werden weiter gelesen und mit migrate_player() umgestellt.
 """
@@ -23,11 +23,11 @@ STAGE_ALIASES = {"medium": "briefing"}                 # alter Name der mittlere
 COLOR_SUFFIX = {"white": "ich-weiss", "black": "ich-schwarz", "both": ""}
 
 MATCHPLAN = "matchplan.json"                           # vom Agenten geschrieben
-AGENT_BRIEF = "dossier.md"                             # Vorlage fuer den Agenten
+AGENT_BRIEF = "dossier.md"                             # Vorlage für den Agenten
 ACCOUNTS = "accounts.json"                             # Account-Entscheidungen des Nutzers (research-deep)
 LEGACY = {MATCHPLAN: "briefing.json", AGENT_BRIEF: "brief.md", ACCOUNTS: "research.json"}
 
-# Dateien von research-deep, die frueher direkt im Spielerordner lagen
+# Dateien von research-deep, die früher direkt im Spielerordner lagen
 RESEARCH_FILES = ("dossier.json", "viewer.json", "brief.md", "dossier.md", "briefing.json", "matchplan.json",
                   "engine_checks.json", "games.pgn", "sources.json", "team_results.json", "online_accounts.json",
                   "research.json", "accounts.json", "me_used.json")
@@ -85,7 +85,7 @@ def data_dir(arg: str) -> Path:
 
 
 def migrate_player(pdir: Path) -> list[str]:
-    """Alte Namen im Spielerordner umstellen (idempotent). Rueckgabe: was geaendert wurde."""
+    """Alte Namen im Spielerordner umstellen (idempotent). Rückgabe: was geändert wurde."""
     done: list[str] = []
     if not pdir.is_dir():
         return done
@@ -109,7 +109,7 @@ def migrate_player(pdir: Path) -> list[str]:
 
 
 def legacy_report(pdir: Path, color: str | None) -> Path:
-    """Alter Name des briefing-medium-Reports (vor 1.1); render loescht ihn, sobald der neue geschrieben ist."""
+    """Alter Name des briefing-medium-Reports (vor 1.1); render löscht ihn, sobald der neue geschrieben ist."""
     old = {"white": "als-weiss", "black": "als-schwarz"}.get(color or "both", "beide")
     return pdir / f"briefing_{pdir.name}_{old}.html"
 

@@ -1,14 +1,14 @@
 """chess-results.com (Turnierserver des Swiss-Managers).
 
-Zwei oeffentliche Formulare, kein Login:
-  SpielerSuche.aspx - Turniere eines Spielers (FIDE-ID, sonst Name): nur fuers Protokoll (Turnier, Ende, Link)
+Zwei öffentliche Formulare, kein Login:
+  SpielerSuche.aspx - Turniere eines Spielers (FIDE-ID, sonst Name): nur fürs Protokoll (Turnier, Ende, Link)
   PartieSuche.aspx  - Partien, die Veranstalter hochgeladen haben; Knopf "Download as PGN-File" liefert sie als PGN
 Viele Turniere haben keine Partien (nur Ergebnisse) - dann steht im Protokoll "n Turniere, 0 Partien".
 
-Nutzungsbedingungen (Impressum): Turnierdaten und Partien duerfen nicht kopiert und auf anderen Seiten publiziert
+Nutzungsbedingungen (Impressum): Turnierdaten und Partien dürfen nicht kopiert und auf anderen Seiten publiziert
 werden. Die Partien dienen nur der privaten Vorbereitung; output/ und cache/ gehen nie in Weitergaben (pack).
-robots.txt erlaubt den Abruf. Hoeflich: ehrliche App-Kennung, mindestens PAUSE s zwischen Abrufen, 24 h Cache.
-Bei Bot-Pruefung oder Sperre wird nichts umgangen: Browser-Hinweis wie bei ChessBase (Partiesuche von Hand,
+robots.txt erlaubt den Abruf. Höflich: ehrliche App-Kennung, mindestens PAUSE s zwischen Abrufen, 24 h Cache.
+Bei Bot-Prüfung oder Sperre wird nichts umgangen: Browser-Hinweis wie bei ChessBase (Partiesuche von Hand,
 PGN als output/players/<slug>/inbox/chessresults_<slug>.pgn ablegen).
 """
 from __future__ import annotations
@@ -152,8 +152,8 @@ def _moves_prefix(s: str, n: int = 6) -> list[str]:
 def tag_games(pgn: str, rows: list[dict], ident) -> tuple[list[str], int, int]:
     """Spielerseite markieren (FideId-Kopf, damit der Filter auch bei abweichender Schreibweise greift), Quelle und
     Link zur Partie setzen. Die Trefferliste steht in derselben Reihenfolge wie das PGN; der Link wird nur gesetzt,
-    wenn Runde und Zuganfang der Zeile passen. Chess960/Aufbau-Stellungen gehoeren nicht in den Eroeffnungsbaum,
-    fehlerhafte Notation wird nicht halb uebernommen. -> (Partien als PGN-Text, ohne Zuege, aussortiert)"""
+    wenn Runde und Zuganfang der Zeile passen. Chess960/Aufbau-Stellungen gehören nicht in den Eröffnungsbaum,
+    fehlerhafte Notation wird nicht halb übernommen. -> (Partien als PGN-Text, ohne Züge, aussortiert)"""
     out, empty, skipped, stream = [], 0, 0, io.StringIO(pgn)
     pgn_log = logging.getLogger("chess.pgn")
     level = pgn_log.level
@@ -176,7 +176,8 @@ def tag_games(pgn: str, rows: list[dict], ident) -> tuple[list[str], int, int]:
             h["Source"] = "chess-results.com"
             row = rows[i] if i < len(rows) else None
             sans = [n.san() for n in list(g.mainline())[:4]]
-            if row and row.get("GameID") and row.get("Rd", "") == h.get("Round", "").split(".")[0]                     and _moves_prefix(row.get("PGN", ""), len(sans)) == sans:
+            if row and row.get("GameID") and row.get("Rd", "") == h.get("Round", "").split(".")[0] \
+                    and _moves_prefix(row.get("PGN", ""), len(sans)) == sans:
                 h["SourceURL"] = f"{BASE}/PartieSuche.aspx?lan=1&art=36&id={row['GameID']}"
             out.append(str(g))
     finally:

@@ -39,14 +39,14 @@ Python ≥ 3.12, Windows/macOS/Linux. Kein Login, kein API-Schlüssel.
 | `python briefing.py line <ordner> "<SAN>" --scope white\|black` | briefing, research | Eröffnungslinie mit Stockfish prüfen → Beleg E… |
 | `python briefing.py validate <ordner> [--restamp]` | briefing, research | Matchplan (`matchplan.json`) prüfen |
 | `python briefing.py render <ordner> [...]` | alle | HTML erzeugen |
-| `python briefing.py plan <ordner> [...] [--fallback-auto]` | briefing, research | Stufe B: `matchplan.json` per Single-Shot-API aus kompakter `dossier.md` erzeugen |
+| `python briefing.py plan <ordner> [...] [--fallback-auto]` | briefing, research | `matchplan.json` per Single-Shot-API aus kompakter `dossier.md` erzeugen |
 | `python briefing.py course-add …`, `pack`, `migrate` | Pflege | Kurs-Bibliothek, Weitergabe-Zip, alte Namen umstellen |
 
 `<ordner>` = `<slug>` (research-deep, Daten in `<slug>/research/`), `<slug>/briefing` (briefing-medium, beide Farben)
 bzw. `<slug>/briefing_ich-weiss` / `<slug>/briefing_ich-schwarz`, `<slug>/scout` (scout-fast). `prep.py` = Kurzname für
 `briefing.py`. Farbe im Namen nur, wenn sie den Inhalt einschränkt: `ich-weiss` = **du** hast Weiß.
 
-## Token-Minimierung (Stufe B – Standard)
+## Token-effizienter Workflow
 - Rechenbefehle (`scout`, `brief`, `prepare`, `team`, `plan`) mit `-q` starten, damit Fortschrittszeilen den Kontext nicht aufblähen.
 - `dossier.md` wird automatisch als verlustfreies Kompakt-Brief erzeugt (alle Belege `F…`/`O…`/`P…`/`M…` + Schach-DNA-Scores, aber ohne redundante Doppelblöcke und lange 1-Partien-Baumblätter).
 - Matchplan-Erstellung:

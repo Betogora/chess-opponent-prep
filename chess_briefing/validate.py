@@ -1,7 +1,7 @@
-"""Pruefung von matchplan.json gegen dossier.json.
+"""Prüfung von matchplan.json gegen dossier.json.
 
 Fehler (blockierend): Pflichtfelder, unbekannte Beleg-IDs, Perspektivfehler, illegale Zugfolgen.
-Warnungen: Zahlen ohne Beleg, Floskeln, zu lange Saetze, Handlungen ohne Beleg.
+Warnungen: Zahlen ohne Beleg, Floskeln, zu lange Sätze, Handlungen ohne Beleg.
 """
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from . import config
 
 PLAN_PHASES = {"Eröffnung", "Mittelspiel", "Abwicklung", "Endspiel", "Zeit", "Praxis", "Psychologie"}
 # Der Matchplan steuert die Partie nach der Eröffnung; die Eröffnung steht in den Karten und im Baum.
-PLAN_CORE = ("Mittelspiel", "Zeit")
+# "Zeit" bleibt in PLAN_PHASES als Legacy-Label gültig, wird aber nicht mehr gefordert.
+PLAN_CORE = ("Mittelspiel",)
 MAX_CAVEAT = 110
 SLOP = [
     "es ist wichtig", "wichtig ist", "im auge behalten", "nicht unterschätzen", "schlüssel zum erfolg",
@@ -26,37 +27,41 @@ MAX_DO, MAX_WHY = 220, 360
 
 
 def _texts(b: dict):
-    yield "headline", b.get("headline", "")
+    """Liefert (Ort, Text, zitierte_Beleg_IDs) für Floskel- und belegbezogene Zahlenprüfung."""
+    yield "headline", b.get("headline", ""), None
     ps = b.get("profile_summary") or {}
-    yield "profile_summary", ps.get("type", "") + " " + ps.get("lever", "")
+    yield "profile_summary", ps.get("type", "") + " " + ps.get("lever", ""), ps.get("evidence")
     for i, s in enumerate(b.get("summary", [])):
-        yield f"summary[{i}]", s.get("title", "") + " " + s.get("text", "")
+        yield f"summary[{i}]", s.get("title", "") + " " + s.get("text", ""), s.get("evidence")
     for side in ("as_white", "as_black"):
         p = b.get(side) or {}
-        yield f"{side}.goal", p.get("goal", "")
-        yield f"{side}.online_goal", p.get("online_goal", "")
+        yield f"{side}.goal", p.get("goal", ""), None
+        yield f"{side}.online_goal", p.get("online_goal", ""), None
         for i, bl in enumerate(p.get("bullets") or []):
-            yield f"{side}.bullets[{i}]", (bl.get("label", "") + " " + bl.get("text", "")).strip()
-            yield f"{side}.bullets[{i}].online", (bl.get("online") or {}).get("text", "")
+            yield f"{side}.bullets[{i}]", (bl.get("label", "") + " " + bl.get("text", "")).strip(), bl.get("evidence")
+            on = bl.get("online") or {}
+            yield f"{side}.bullets[{i}].online", on.get("text", ""), on.get("evidence")
         for i, o in enumerate(p.get("opening", [])):
-            yield f"{side}.opening[{i}]", o.get("idea", "")
-            yield f"{side}.opening[{i}].online", (o.get("online") or {}).get("idea", "")
+            yield f"{side}.opening[{i}]", o.get("idea", ""), o.get("evidence")
+            on = o.get("online") or {}
+            yield f"{side}.opening[{i}].online", on.get("idea", ""), on.get("evidence")
         for i, s in enumerate(p.get("plan", [])):
-            yield f"{side}.plan[{i}]", s.get("do", "") + " " + s.get("why", "")
+            yield f"{side}.plan[{i}]", s.get("do", "") + " " + s.get("why", ""), s.get("evidence")
             on = s.get("online") or {}
-            yield f"{side}.plan[{i}].online", on.get("do", "") + " " + on.get("why", "")
+            yield f"{side}.plan[{i}].online", on.get("do", "") + " " + on.get("why", ""), on.get("evidence")
         for i, a in enumerate(p.get("avoid", [])):
-            yield f"{side}.avoid[{i}]", a.get("text", "")
-            yield f"{side}.avoid[{i}].online", (a.get("online") or {}).get("text", "")
+            yield f"{side}.avoid[{i}]", a.get("text", ""), a.get("evidence")
+            on = a.get("online") or {}
+            yield f"{side}.avoid[{i}].online", on.get("text", ""), on.get("evidence")
     for i, w in enumerate(b.get("watch", [])):
-        yield f"watch[{i}]", w.get("text", "")
+        yield f"watch[{i}]", w.get("text", ""), w.get("evidence")
     for k, v in (b.get("moments") or {}).items():
-        yield f"moments.{k}", v
+        yield f"moments.{k}", v, None
 
 
 def _numbers(text: str) -> set[str]:
-    # Zahlen ohne Zugnummern (z. B. "12…Ba6", "1.e4") und ohne Feldnamen
-    t = re.sub(r"\d+\s*(\.{1,3}|…)\s*[KQRBNOa-h]", " ", text)
+    # Zugnummern (englische und deutsche Figurenbuchstaben, Rochade) und Feldnamen aussparen
+    t = re.sub(r"\d+\s*(?:\.{1,3}|…)\s*(?:[KQRBNDTLSa-h]|O-O|0-0)", " ", text)
     t = re.sub(r"\b[a-h][1-8]\b", " ", t)
     nums = set()
     for m in re.finditer(r"(?<![\w.])(\d+(?:[.,]\d+)?)(?![\w])", t):
@@ -105,6 +110,25 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
         return ["matchplan.json fehlt."], []
     facts = {f["id"]: f for f in d["facts"]}
     fact_nums = _fact_numbers(d["facts"])
+
+    def check_texts():
+        for where, text, ev_ids in _texts(b):
+            low = text.lower()
+            for s in SLOP:
+                if s in low:
+                    W.append(f"{where}: Floskel „{s}“")
+            # Wenn die Aussage eigene Beleg-IDs nennt, Zahlen nur gegen genau diese Belege prüfen
+            # statt gegen den gesamten Zahlenpool des Dossiers (sonst rutschen Farb-/Kontextverwechslungen durch).
+            if ev_ids:
+                cited_nums = _fact_numbers([facts[i] for i in ev_ids if i in facts])
+                missing = [n for n in _numbers(text) if n not in cited_nums]
+                if missing:
+                    W.append(f"{where}: Zahl(en) nicht durch zitierte Belege ({', '.join(ev_ids)}) gedeckt: "
+                             f"{', '.join(sorted(missing))}")
+            else:
+                missing = [n for n in _numbers(text) if n not in fact_nums]
+                if missing:
+                    W.append(f"{where}: Zahl(en) ohne Beleg im Dossier: {', '.join(sorted(missing))}")
 
     # Stufe briefing-medium: nur die Seite des Nutzers (dossier.mode.sides); research: beide Seiten
     mode = d.get("mode") or {}
@@ -156,10 +180,18 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
                 continue
             if len(bullets) > 3:
                 P.append(f"{side}.bullets: höchstens 3 Stichpunkte erlaubt (gefunden: {len(bullets)})")
-            has_online = any(bl.get("online") for bl in bullets)
+            n_me = sum(1 for bl in bullets if isinstance(bl, dict)
+                       and any(str(i).startswith("M") for i in (bl.get("evidence") or [])))
+            if n_me > config.ME_MAX_PLAN_STEPS:
+                P.append(f"{side}.bullets: {n_me} Stichpunkte stützen sich auf das Eigenprofil (M…), höchstens "
+                         f"{config.ME_MAX_PLAN_STEPS} – der Plan richtet sich gegen den Gegner.")
+            has_online = any(isinstance(bl, dict) and bl.get("online") for bl in bullets)
             if has_online and not online_active:
                 P.append(f"{side}: Online-Felder ohne übernommenen Online-Account (Konfidenz < 50 %)")
             for i, bl in enumerate(bullets):
+                if not isinstance(bl, dict):
+                    P.append(f"{side}.bullets[{i}]: Objekt erwartet")
+                    continue
                 if not (bl.get("text") or "").strip():
                     P.append(f"{side}.bullets[{i}]: 'text' fehlt")
                 check_ev(f"{side}.bullets[{i}]", bl.get("evidence"), allowed)
@@ -167,14 +199,7 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
                     if not (bl["online"].get("text") or "").strip():
                         P.append(f"{side}.bullets[{i}].online: 'text' fehlt")
                     check_ev(f"{side}.bullets[{i}].online", bl["online"].get("evidence"), allowed, online=True)
-        for where, text in _texts(b):
-            low = text.lower()
-            for s in SLOP:
-                if s in low:
-                    W.append(f"{where}: Floskel „{s}“")
-            missing = [n for n in _numbers(text) if n not in fact_nums]
-            if missing:
-                W.append(f"{where}: Zahl(en) ohne Beleg im Dossier: {', '.join(sorted(missing))}")
+        check_texts()
         return P, W
 
     for i, s in enumerate(b.get("summary", [])):
@@ -224,7 +249,7 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
             W.append(f"{side}.plan: höchstens ein Eröffnungs-Schritt; die Eröffnung gehört in die Karten.")
         for ph in PLAN_CORE:
             if ph not in phases:
-                W.append(f"{side}.plan: Schritt zur Phase '{ph}' fehlt (Stärke je Phase, Zeitmanagement gegen ihn).")
+                W.append(f"{side}.plan: Schritt zur Phase '{ph}' fehlt (Stärke und Schwächen je Phase).")
         if not {"Abwicklung", "Endspiel"} & set(phases):
             W.append(f"{side}.plan: Schritt 'Abwicklung' oder 'Endspiel' fehlt (tauschen oder komplex halten?).")
         n_me = sum(1 for s in p.get("plan", []) if any(str(i).startswith("M") for i in s.get("evidence") or []))
@@ -258,12 +283,5 @@ def validate_briefing(b: dict | None, d: dict | None) -> tuple[list[str], list[s
         if k not in km_ids:
             P.append(f"moments: unbekannte Schlüsselstellung {k}")
 
-    for where, text in _texts(b):
-        low = text.lower()
-        for s in SLOP:
-            if s in low:
-                W.append(f"{where}: Floskel „{s}“")
-        missing = [n for n in _numbers(text) if n not in fact_nums]
-        if missing:
-            W.append(f"{where}: Zahl(en) ohne Beleg im Dossier: {', '.join(sorted(missing))}")
+    check_texts()
     return P, W

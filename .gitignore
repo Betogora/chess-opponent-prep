@@ -11,6 +11,7 @@ pgn/
 me.json
 **/me.json
 **/research.json
+**/accounts.json
 # Lichess-Token u. a.
 .env
 .env.*

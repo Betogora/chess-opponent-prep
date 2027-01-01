@@ -16,8 +16,12 @@ def player_dir(slug: str):
     return config.PLAYERS_DIR / slug
 
 
+_slugs_lock = threading.Lock()
+
+
 def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None, workers=None,
-            force=False, use_nsv=True, seasons=8, use_online=True) -> int:
+            force=False, use_nsv=True, seasons=8, use_online=True,
+            out_slugs: list[str] | None = None) -> int:
     log(f"\n== {inp}")
     try:
         ident = resolve(inp, federation=federation, birth_year=birth_year, fide_id=fide_id)
@@ -27,6 +31,9 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
             log(f"   - {c.get('name')} | FIDE {c.get('id')} | {c.get('federation')} | Jg. {c.get('year')} | Elo {c.get('standard')}")
         log("   -> erneut mit --fide-id <ID> oder --fed/--birth-year aufrufen.")
         return 2
+    if out_slugs is not None:
+        with _slugs_lock:
+            out_slugs.append(ident.slug)
     pdir = player_dir(ident.slug)
     P.migrate_player(pdir)
     inbox = pdir / "inbox"
@@ -46,8 +53,8 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
     tag = log_tag()
 
     def guarded(name, fn):
-        """Eine ausgefallene Quelle (Netz, geaenderte Seite) darf den Lauf nicht abbrechen.
-        Rueckgabe: Ergebnis oder None, Sekunden, Fehlerzeile fuers Quellenprotokoll."""
+        """Eine ausgefallene Quelle (Netz, geänderte Seite) darf den Lauf nicht abbrechen.
+        Rückgabe: Ergebnis oder None, Sekunden, Fehlerzeile fürs Quellenprotokoll."""
         set_log_tag(tag)
         t = time.monotonic()
         try:
@@ -97,7 +104,7 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
         log(f"   ! {label} braucht den Browser: {h['open']} -> {h.get('fetch_in_page') or h.get('steps')} -> {h['save_as']}")
 
     if not games:
-        log("!! Keine Partien mit Zuegen gefunden. Dossier enthaelt nur Identitaet/Mannschaftsdaten.")
+        log("!! Keine Partien mit Zügen gefunden. Dossier enthält nur Identität/Mannschaftsdaten.")
 
     # ---------- Ratings (Elo-Verlauf kam mit den Quellen)
     tr = R.trend(hist) if hist else {}
@@ -135,12 +142,12 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
         log(f"-- Schach-DNA: {dna_h}")
     online_viewer = {}
     if use_online:
-        # auch ohne Turnierpartien: Kandidaten ueber Verein, Namen und accounts.json; nur der Fingerabdruck entfaellt
+        # auch ohne Turnierpartien: Kandidaten über Verein, Namen und accounts.json; nur der Fingerabdruck entfällt
         log("-- Online-Accounts" + ("" if games else " (ohne Turnierpartien: kein Eröffnungs-Fingerabdruck)"))
         from .online.accounts import build_online_section
         disc_thread.join(timeout=max(0.0, disc_start + config.ONLINE_HARD_LIMIT_S - time.time()))
         if disc_thread.is_alive():
-            # als Fehler melden: ohne Ergebnis wuerde build_online_section die Suche synchron neu starten
+            # als Fehler melden: ohne Ergebnis würde build_online_section die Suche synchron neu starten
             disc["err"] = TimeoutError(f"nach {config.ONLINE_HARD_LIMIT_S} s abgebrochen, weiter ohne Online-Teil")
         try:
             if "err" in disc:
@@ -165,35 +172,36 @@ def prepare(inp: str, fide_id=None, federation=None, birth_year=None, depth=None
     # Falls < 5 OTB-Partien, aber Online-Account mit analysierten Partien -> Online-ChessDNA als Profil-Fallback
     if len(games) < 5 and (dossier.get("online") or {}).get("dna_online"):
         dossier["profile"]["dna_online"] = dossier["online"]["dna_online"]
-    # Viewer-Daten (Zuege + Bewertungen) getrennt, damit dossier.json lesbar bleibt
+    # Viewer-Daten (Züge + Bewertungen) getrennt, damit dossier.json lesbar bleibt
     viewer = {g["id"]: metrics.viewer_moves(g, ann[g["id"]]) for g in games}
     viewer.update(online_viewer)
     write_json(rdir / "dossier.json", dossier)
     write_json(rdir / "viewer.json", viewer)
     me = PR.load_me(rdir)
     PR.me_snapshot(rdir, me)
-    write_brief(dossier, rdir / P.AGENT_BRIEF, PR.corridor(dossier, me) if me else None)
+    write_brief(dossier, rdir / P.AGENT_BRIEF, PR.corridor(dossier, me) if me else None,
+                extra_facts=read_json(rdir / "engine_checks.json", []))
     from .render.html import render_player
     html = render_player(rdir)
     log(f"-- Report fertig: {html}")
     return 0
 
 
-PARALLEL_PLAYERS = 3   # Gegner gleichzeitig: Netzschritte ueberlappen, die Engine teilt sich die Plaetze (engine_slots)
+PARALLEL_PLAYERS = 3   # Gegner gleichzeitig: Netzschritte überlappen, die Engine teilt sich die Plätze (engine_slots)
 
 
-def prepare_many(inputs: list[str], **kw) -> int:
-    """Mehrere Gegner parallel: Quellen und Online-Suche des einen laufen, waehrend die Engine fuer den anderen rechnet.
-    Die Engine-Plaetze sind rechnerweit begrenzt (engine._slot), die Kerne bleiben also voll, aber nicht ueberbucht.
+def prepare_many(inputs: list[str], out_slugs: list[str] | None = None, **kw) -> int:
+    """Mehrere Gegner parallel: Quellen und Online-Suche des einen laufen, während die Engine für den anderen rechnet.
+    Die Engine-Plätze sind rechnerweit begrenzt (engine._slot), die Kerne bleiben also voll, aber nicht überbucht.
     Logzeilen tragen das Kennzeichen [1], [2], ... in der Reihenfolge der Eingaben."""
     if len(inputs) == 1:
-        return prepare(inputs[0], **kw)
+        return prepare(inputs[0], out_slugs=out_slugs, **kw)
 
     def run(k_inp):
         k, inp = k_inp
         set_log_tag(str(k + 1))
         try:
-            return prepare(inp, **kw)
+            return prepare(inp, out_slugs=out_slugs, **kw)
         except Exception as ex:  # noqa: BLE001 - ein Gegner darf die anderen nicht abbrechen
             log(f"!! Abbruch: {type(ex).__name__}: {ex}")
             return 1
@@ -229,10 +237,13 @@ def reprofile(slug: str) -> int:
     pos = engine.analyse_games(games, pdir / "analysis") if games else {}
     ann = {g["id"]: metrics.annotate_game(g, pos[g["id"]]) for g in games}
     d["profile"] = PR.build(ident, games, ann, pos, read_json(rdir / "team_results.json", []))
+    if len(games) < 5 and (d.get("online") or {}).get("dna_online"):
+        d["profile"]["dna_online"] = d["online"]["dna_online"]
     write_json(rdir / "dossier.json", d)
     me = PR.load_me(rdir)
     PR.me_snapshot(rdir, me)
-    write_brief(d, rdir / P.AGENT_BRIEF, PR.corridor(d, me) if me else None)
+    write_brief(d, rdir / P.AGENT_BRIEF, PR.corridor(d, me) if me else None,
+                extra_facts=read_json(rdir / "engine_checks.json", []))
     from .render.html import render_player
     html = render_player(rdir)
     dna_h = (d["profile"].get("dna") or {}).get("headline") or "Schach-DNA aktualisiert"
@@ -241,7 +252,7 @@ def reprofile(slug: str) -> int:
 
 
 def line(slug: str, san_line: str, scope: str, depth: int = 22) -> int:
-    """Theorie-Linie mit Stockfish pruefen und als zitierbaren Beleg E<n> ablegen (Ordner wie bei validate)."""
+    """Theorie-Linie mit Stockfish prüfen und als zitierbaren Beleg E<n> ablegen (Ordner wie bei validate)."""
     pdir = P.data_dir(slug)
     checks = read_json(pdir / "engine_checks.json", [])
     r = engine.check_line(san_line, depth=depth)
@@ -254,12 +265,17 @@ def line(slug: str, san_line: str, scope: str, depth: int = 22) -> int:
                  f"({'Weiß' if r['to_move'] == 'white' else 'Schwarz'} am Zug). Kandidaten: {alts}.")
     checks.append(r)
     write_json(pdir / "engine_checks.json", checks)
+    d = read_json(pdir / "dossier.json")
+    if d:
+        me = PR.load_me(pdir)
+        write_brief(d, pdir / P.AGENT_BRIEF, PR.corridor(d, me) if (me and d.get("profile")) else None,
+                    extra_facts=checks)
     log(f"   {r['id']}: {r['text']}")
     return 0
 
 
 def all_facts(pdir, with_me: bool = True) -> list[dict]:
-    """F (Turnier), E (Engine-Pruefung), O (online), P (Profil), M (Eigenprofil aus me.json, falls vorhanden)."""
+    """F (Turnier), E (Engine-Prüfung), O (online), P (Profil), M (Eigenprofil aus me.json, falls vorhanden)."""
     d = read_json(pdir / "dossier.json") or {}
     extra = [{"id": c["id"], "text": c["text"], "scope": c.get("scope", "all"), "topic": "engine"}
              for c in read_json(pdir / "engine_checks.json", [])]
@@ -272,7 +288,7 @@ def all_facts(pdir, with_me: bool = True) -> list[dict]:
 
 def course_add(query: str, family: str, color: str, course_id: int | None = None, decisions: list[str] | None = None,
                source: str = "") -> int:
-    """Kurs aus der oeffentlichen Chessable-Suche in die Signatur-Bibliothek uebernehmen.
+    """Kurs aus der öffentlichen Chessable-Suche in die Signatur-Bibliothek übernehmen.
     decisions: ["<Pfad SAN> => <Zug> | Notiz", ...] (nur mit belegter Quelle eintragen)."""
     import json
     from .online import chessable
@@ -314,7 +330,7 @@ def _cited(obj, out=None) -> set[str]:
 
 
 def _remap(b: dict, texts: dict[str, str]) -> dict[str, str]:
-    """Verweise umstellen, deren gestempelter Text unveraendert unter einer neuen ID steht (nur verschobene Belege)."""
+    """Verweise umstellen, deren gestempelter Text unverändert unter einer neuen ID steht (nur verschobene Belege)."""
     snap = b.get("_evidence_snapshot") or {}
     by_text = {t: fid for fid, t in texts.items()}
     mapping = {fid: by_text[old] for fid, old in snap.items() if texts.get(fid) != old and old in by_text}
@@ -336,9 +352,9 @@ def _remap(b: dict, texts: dict[str, str]) -> dict[str, str]:
 
 
 def validate(slug: str, restamp: bool = False, remap: bool = False) -> int:
-    """Prueft matchplan.json. Beim ersten fehlerfreien Lauf wird der Text jedes zitierten Belegs als
-    `_evidence_snapshot` gespeichert; aendert sich ein Beleg spaeter (neue Partien, neue IDs), ist das ein Fehler.
-    Nach inhaltlicher Pruefung mit --restamp neu stempeln."""
+    """Prüft matchplan.json. Beim ersten fehlerfreien Lauf wird der Text jedes zitierten Belegs als
+    `_evidence_snapshot` gespeichert; ändert sich ein Beleg später (neue Partien, neue IDs), ist das ein Fehler.
+    Nach inhaltlicher Prüfung mit --restamp neu stempeln."""
     from .validate import validate_briefing
     pdir = P.data_dir(slug)
     d = read_json(pdir / "dossier.json")

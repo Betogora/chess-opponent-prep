@@ -50,6 +50,6 @@ Programm `· ChessBase-Partien sind N Tage alt` mit dem Download-Befehl; der Lau
 ## Was drinsteht – und was nicht
 - Je Farbe: Ergebnisse (S/R/N, Score, Ø Elo der Gegner, Performance), erster Zug bzw. Antworten, wiederkehrende Linien
   (mindestens 2 Partien) mit Score, schwächste/stärkste Linie, letzte 10 Ergebnisse, Elo-Verlauf.
-- Nicht: Fehlerquoten, Phasen, Schlüsselstellungen, Spielerprofil, Bedenkzeit-Analyse (brauchen die Engine →
+- Nicht: Fehlerquoten, Phasen, Schlüsselstellungen, Spielerprofil (brauchen die Engine →
   briefing-medium), Online-Accounts (→ research-deep).
 - Scores aus wenigen Partien sind Hinweise, keine Gewissheit; der Report nennt die Stichprobe je Linie.

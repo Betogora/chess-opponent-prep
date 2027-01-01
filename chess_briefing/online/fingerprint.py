@@ -1,13 +1,13 @@
-"""Eroeffnungs-Fingerabdruck: Wie oft trifft ein Account an den Entscheidungsstellen des Spielers
+"""Eröffnungs-Fingerabdruck: Wie oft trifft ein Account an den Entscheidungsstellen des Spielers
 dieselbe Wahl wie der Spieler in seinen Turnierpartien?
 
 Entscheidungsstelle = Zugfolge (Pfad) bis zu einem eigenen Zug des Spielers in den ersten
-FP_MAX_PLY Halbzuegen. Je Stelle wird verglichen:
+FP_MAX_PLY Halbzügen. Je Stelle wird verglichen:
   p_acc = Anteil, mit dem der Account dort denselben Zug spielt (nur wenn er die Stelle >= FP_MIN_N mal erreicht)
-  p_pop = derselbe Anteil ueber alle Kandidaten zusammen (Grundrate, z. B. 1.e4 ist ohnehin haeufig)
+  p_pop = derselbe Anteil über alle Kandidaten zusammen (Grundrate, z. B. 1.e4 ist ohnehin häufig)
   lift  = p_acc - p_pop
 Der Fingerabdruck-Wert ist der Mittelwert der Lifts, gewichtet mit der Seltenheit (1 - p_pop):
-seltene Uebereinstimmungen (Morra-Gambit) zaehlen mehr als haeufige (1.e4).
+seltene Übereinstimmungen (Morra-Gambit) zählen mehr als häufige (1.e4).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ FP_MIN_N = 2
 
 def node_table(games: list[dict], who: str | None) -> dict:
     """games: [{'sans': [...], 'white': name, 'black': name}] -> {(color, path): Counter(next_move)}
-    who=None: alle Seiten (fuer OTB-Partien wird stattdessen is_white genutzt)."""
+    who=None: alle Seiten (für OTB-Partien wird stattdessen is_white genutzt)."""
     table: dict = defaultdict(Counter)
     for g in games:
         sans = g["sans"]
@@ -80,7 +80,7 @@ def score_candidates(otb_games: list[dict], cand_tables: dict[str, dict]) -> dic
 
 
 def repertoire_profile(games: list[dict], who: str | None = None) -> dict:
-    """Kurzprofil: erste Zuege mit Weiss, Antworten mit Schwarz auf 1.e4 / 1.d4 (fuer Belege/Anzeige)."""
+    """Kurzprofil: erste Züge mit Weiß, Antworten mit Schwarz auf 1.e4 / 1.d4 (für Belege/Anzeige)."""
     t = node_table(games, who)
     def dist(key):
         c = t.get(key, Counter())

@@ -36,7 +36,7 @@ def run(sources: list[str], stage: str, color: str | None = None, board1: str | 
     tdir = team_dir(lu["team"])
     log(f"== Mannschaft {lu['team']} · Stufe {stage} · {len(players)} Spieler · Quelle {lu['source']}")
     from ..identify import resolve
-    for p in players:                         # Identitaet vorab (eindeutig per FIDE-ID weiter an die Stufe)
+    for p in players:                         # Identität vorab (eindeutig per FIDE-ID weiter an die Stufe)
         ident = timed(f"identität {p['name']}", lambda p=p: resolve(L.player_input(p), federation="GER" if lu.get("source", "").startswith("https://nsv") else None), 45)
         if ident is None:
             p.update(status="stub", note="nicht eindeutig gefunden – FIDE-ID in team.json eintragen (Feld fide_id)")
@@ -49,8 +49,16 @@ def run(sources: list[str], stage: str, color: str | None = None, board1: str | 
         from ..pipeline import prepare
         for p in todo:
             ts = time.monotonic()
-            rc = prepare(str(p["fide_id"] or p["slug"]), fide_id=p["fide_id"])
-            p.update(seconds=round(time.monotonic() - ts, 1), rc=rc)
+            try:
+                rc = prepare(str(p["fide_id"] or L.player_input(p)), fide_id=p["fide_id"])
+            except Exception as e:
+                log(f"   ! {p.get('display') or p['name']}: {type(e).__name__}: {e}")
+                rc = 1
+                p["note"] = f"Fehler: {type(e).__name__}"
+            rd = read_json(P.stage_dir(P.player_dir(p["slug"]), "research") / "dossier.json", {}) or {}
+            rdata = rd.get("data") or {}
+            p.update(seconds=round(time.monotonic() - ts, 1), rc=rc,
+                     games=rdata.get("games"), analysed=rdata.get("analysed", rdata.get("games")))
     else:
         from . import medium, scout
         for p in todo:
@@ -92,7 +100,7 @@ def data_path(tdir, team: str, stage: str):
 
 
 def render(tdir, stage: str):
-    """Mannschaftsseite neu bauen (nach neuen Matchplaenen); alte Dateinamen werden vorher umgestellt."""
+    """Mannschaftsseite neu bauen (nach neuen Matchplänen); alte Dateinamen werden vorher umgestellt."""
     from ..render.team import render_team
     stage = P.stage(stage)
     P.migrate_team(tdir)

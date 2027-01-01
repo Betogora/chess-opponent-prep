@@ -1,10 +1,10 @@
 """Gemeinsame Bausteine der schnellen Stufen (scout-fast, briefing-medium).
 
 * Deadline: feste Zeitgrenze ab Programmstart; jede Stufe fragt die Restzeit ab.
-* timed(): Netzschritt mit Zeitlimit in einem Hintergrund-Thread; laeuft er zu lange, geht es ohne ihn weiter.
+* timed(): Netzschritt mit Zeitlimit in einem Hintergrund-Thread; läuft er zu lange, geht es ohne ihn weiter.
 * timed_all(): mehrere solche Schritte gleichzeitig, Ergebnisse in fester Reihenfolge.
 * fast_sources(): nur Quellen, die sofort da sind (inbox/-PGNs: ChessBase, chess-results, lokale Importe), parallel.
-* plain_annotation(): Partie-Kennzeichen ohne Engine (Eroeffnungsname, Struktur, Uhr) fuer Baum und Viewer.
+* plain_annotation(): Partie-Kennzeichen ohne Engine (Eröffnungsname, Struktur) für Baum und Viewer.
 """
 from __future__ import annotations
 
@@ -47,12 +47,12 @@ class Deadline:
         return max(0.0, self.budget - self.elapsed() - reserve)
 
     def at(self, reserve: float = 0.0) -> float | None:
-        """Absoluter Zeitpunkt (time.monotonic) fuer Schritte, die selbst abbrechen koennen (Engine)."""
+        """Absoluter Zeitpunkt (time.monotonic) für Schritte, die selbst abbrechen können (Engine)."""
         return None if self.budget is None else self.t0 + self.budget - reserve
 
 
 class Timer:
-    """Laufzeit je Stufe fuer den Abschlussbericht und die Messung der Performance."""
+    """Laufzeit je Stufe für den Abschlussbericht und die Messung der Performance."""
 
     def __init__(self):
         self.t = time.monotonic()
@@ -95,8 +95,8 @@ def timed(name: str, fn, seconds: float, srclog: list | None = None):
 
 def timed_all(tasks: list[tuple]) -> list[tuple]:
     """Mehrere (name, fn, Sekunden) wie timed(), aber gleichzeitig: die Quellen warten aufeinander nicht mehr.
-    Rueckgabe in der Reihenfolge von tasks, unabhaengig davon, welche Quelle zuerst fertig ist:
-    (Ergebnis oder None, Sekunden, Hinweise fuer das Quellenprotokoll bei Fehler oder Zeitlimit)."""
+    Rückgabe in der Reihenfolge von tasks, unabhängig davon, welche Quelle zuerst fertig ist:
+    (Ergebnis oder None, Sekunden, Hinweise für das Quellenprotokoll bei Fehler oder Zeitlimit)."""
     tag = log_tag()
     out: list = [None] * len(tasks)
     notes: list[list] = [[] for _ in tasks]
@@ -122,7 +122,7 @@ def _note(srclog, name, status, detail):
 
 
 def write_atomic(path: Path, text: str) -> None:
-    """Erst in eine Nachbardatei schreiben, dann umbenennen: ein Abbruch hinterlaesst nie eine halbe Datei."""
+    """Erst in eine Nachbardatei schreiben, dann umbenennen: ein Abbruch hinterlässt nie eine halbe Datei."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
@@ -146,14 +146,14 @@ def write_json_atomic(path: Path, obj) -> None:
     write_atomic(path, json.dumps(obj, ensure_ascii=False, indent=1))
 
 
-# ---------------------------------------------------------------- Quellen
+# --- Quellen ---
 DOWNLOAD_MAX_AGE_H = 72
 
 
 def pull_download(ident, inbox: Path, downloads: Path | None = None) -> Path | None:
-    """ChessBase-PGN aus dem Download-Ordner uebernehmen (im eigenen Browser gespeichert, z. B. Mustermann_Max.pgn
-    oder chessbase_mustermann_max.pgn, hoechstens DOWNLOAD_MAX_AGE_H alt) -> inbox/chessbase_<slug>.pgn.
-    Spart den Browser-Schritt des Agenten. Neuere Datei gewinnt; eine aeltere ersetzt nie die vorhandene."""
+    """ChessBase-PGN aus dem Download-Ordner übernehmen (im eigenen Browser gespeichert, z. B. Mustermann_Max.pgn
+    oder chessbase_mustermann_max.pgn, höchstens DOWNLOAD_MAX_AGE_H alt) -> inbox/chessbase_<slug>.pgn.
+    Spart den Browser-Schritt des Agenten. Neuere Datei gewinnt; eine ältere ersetzt nie die vorhandene."""
     from ..sources.chessbase import pgn_path_on_site
     downloads = downloads or Path.home() / "Downloads"
     if not downloads.is_dir():
@@ -177,7 +177,7 @@ def pull_download(ident, inbox: Path, downloads: Path | None = None) -> Path | N
 
 def fast_sources(ident, inbox: Path, dl: Deadline, srclog: list, chessresults_s: float = 45.0) -> list[dict]:
     """Partien aus Quellen, die ohne langes Laden da sind: ChessBase (inbox oder Direktabruf), chess-results
-    (inbox oder kurzer Abruf mit Zeitlimit), lokale PGNs. Keine Lichess-Uebertragungen, kein NSV, keine Online-Suche."""
+    (inbox oder kurzer Abruf mit Zeitlimit), lokale PGNs. Keine Lichess-Übertragungen, kein NSV, keine Online-Suche."""
     from ..sources import chessbase, chessresults, local
     pull_download(ident, inbox)
     texts = []
@@ -218,7 +218,7 @@ def browser_notes(srclog: list) -> None:
 
 
 def lichess_fallback(ident, dl: Deadline, srclog: list, seconds: float) -> list[dict]:
-    """Lichess-Uebertragungen nur als Ersatz (zu wenige Partien), mit Zeitlimit."""
+    """Lichess-Übertragungen nur als Ersatz (zu wenige Partien), mit Zeitlimit."""
     from ..sources import lichess
     r = timed("lichess", lambda: lichess.collect(ident), min(seconds, dl.left(reserve=60)), srclog)
     if not r:
@@ -227,22 +227,17 @@ def lichess_fallback(ident, dl: Deadline, srclog: list, seconds: float) -> list[
     return G.parse_pgn(r[0], ident) if r[0] else []
 
 
-# ---------------------------------------------------------------- Partien ohne Engine
+# --- Partien ohne Engine ---
 def plain_annotation(g: dict) -> dict:
-    """Wie metrics.annotate_game, aber ohne Bewertungen: genug fuer Baum, Partienliste und Viewer."""
-    from ..metrics import phases_for, _structure, _increment, infer_increment
+    """Wie metrics.annotate_game, aber ohne Bewertungen: genug für Baum, Partienliste und Viewer."""
+    from ..metrics import phases_for, _structure
     ucis = g["ucis"]
     phases = phases_for(ucis)
-    inc = _increment(g.get("time_control", ""))
-    clocks = g.get("clocks") or []
-    if inc is None and clocks:
-        inc = infer_increment(clocks)
-    g["increment_s"] = inc
     moves, b = [], chess.Board()
     for i, u in enumerate(ucis):
         white = b.turn == chess.WHITE
         moves.append({"ply": i + 1, "move_no": b.fullmove_number, "white": white, "san": g["sans"][i], "uci": u,
-                      "fen_before": b.fen(), "phase": phases[i], "clock": clocks[i] if i < len(clocks) else None,
+                      "fen_before": b.fen(), "phase": phases[i],
                       "own": white == g["is_white"]})
         b.push(chess.Move.from_uci(u))
     eco, oname, _ = name_line(ucis)
@@ -251,13 +246,13 @@ def plain_annotation(g: dict) -> dict:
     return {"id": g["id"], "moves": moves, "eco": eco or g.get("eco", ""), "opening": oname, "family": family(oname),
             "label": label_for_player(g), "accuracy": None, "opp_accuracy": None, "tipping": 0,
             "structure": _structure(chess.Board(moves[mid]["fen_before"])) if mid is not None else None,
-            "plies": len(moves), "has_clock": any(m["clock"] is not None for m in moves if m["own"])}
+            "plies": len(moves)}
 
 
 def plain_viewer(g: dict, a: dict) -> list[dict]:
-    """Viewer-Zuege ohne Engine (cp/exp leer: der Viewer zeigt dann nur Zuege und Uhr)."""
+    """Viewer-Züge ohne Engine (cp/exp leer: der Viewer zeigt dann nur die Züge)."""
     return [{"san": m["san"], "uci": m["uci"], "fen": m["fen_before"], "cp": None, "mate": None, "exp": None,
-             "lvl": "", "tip": False, "own": m["own"], "best": None, "best_uci": None, "clk": m["clock"],
+             "lvl": "", "tip": False, "own": m["own"], "best": None, "best_uci": None,
              "ph": m["phase"]} for m in a["moves"]]
 
 
@@ -267,7 +262,7 @@ def game_summary(g: dict, a: dict) -> dict:
 
 
 def newest(games: list[dict], n: int) -> list[dict]:
-    """Die n juengsten Partien (Datum absteigend, Partien ohne Datum zuletzt)."""
+    """Die n jüngsten Partien (Datum absteigend, Partien ohne Datum zuletzt)."""
     return sorted(games, key=lambda g: (g["date"] or "0000", g["round"] or ""), reverse=True)[:n]
 
 

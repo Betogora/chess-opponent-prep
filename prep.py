@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kurzname fuer briefing.py (gleiche Befehle): python prep.py scout|brief|prepare|team ..."""
+"""Kurzname für briefing.py (gleiche Befehle): python prep.py scout|brief|prepare|team ..."""
 import os
 import sys
 

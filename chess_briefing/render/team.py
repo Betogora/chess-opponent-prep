@@ -1,7 +1,7 @@
 """Mannschaftsseite (chess-opponent-team-prep): oben eine mehrspaltige Spielerliste (klappt nach der Wahl zu einer
-Zeile zusammen), darunter der
-vollstaendige Einzelreport der gewaehlten Stufe. Eine Datei, offline: jeder Report liegt gzip-komprimiert (base64) in der
-Seite und wird erst beim Umschalten im Browser entpackt (DecompressionStream) und als iframe-srcdoc gezeigt."""
+Zeile zusammen), darunter der vollständige Einzelreport der gewählten Stufe. Eine Datei, offline: jeder Report liegt
+gzip-komprimiert (base64) in der Seite und wird erst beim Umschalten im Browser entpackt (DecompressionStream) und als
+iframe-srcdoc gezeigt."""
 from __future__ import annotations
 
 import base64

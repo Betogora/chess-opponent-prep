@@ -1,4 +1,4 @@
-/* chess-opponent-briefing - Interaktion (ohne Abhaengigkeiten).
+/* Schach-DNA (Prep) – Interaktion (ohne Abhängigkeiten).
    Daten: <script id="cb-data" type="application/json">. Figuren: <symbol id="p-wK"> usw. */
 (function () {
   "use strict";
@@ -6,7 +6,15 @@
   var NS = "http://www.w3.org/2000/svg";
   var FILES = "abcdefgh";
 
-  // ------------------------------------------------------------ Brett
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // --- Brett ---
   function el(tag, attrs, parent) {
     var e = document.createElementNS(NS, tag);
     for (var k in attrs) e.setAttribute(k, attrs[k]);
@@ -75,7 +83,7 @@
     el("line", { x1: x1, y1: y1, x2: hx, y2: hy, stroke: color, "stroke-width": 1.9, "stroke-linecap": "round" }, g);
     el("polygon", { points: [x2, y2, hx - uy * 2.3, hy + ux * 2.3, hx + uy * 2.3, hy - ux * 2.3].join(","), fill: color }, g);
   }
-  // Grosse Engine-Bewertung neben/unter dem Brett (Weiss-Sicht)
+  // Große Engine-Bewertung neben/unter dem Brett (Weiß-Sicht)
   function setEval(box, cp, mate) {
     if (!box) return;
     if (cp == null && mate == null) { box.hidden = true; return; }
@@ -84,19 +92,9 @@
       : ((cp > 0 ? "+" : cp < 0 ? "−" : "") + Math.abs(cp / 100).toFixed(2));
   }
   function uciArrow(uci, color) { return uci ? [uci.slice(0, 2), uci.slice(2, 4), color] : null; }
-  var C_BEST = "#0a8a50", C_PLAYED = "#d92d20", C_MOVE = "#236492";
+  var C_BEST = "#0a8a50", C_MOVE = "#236492";
 
-  // statische Bretter (Schluesselstellungen, Eroeffnungsziele)
-  document.querySelectorAll(".cb-board[data-fen]").forEach(function (b) {
-    var arrows = [];
-    if (b.dataset.played) arrows.push(uciArrow(b.dataset.played, C_PLAYED));
-    if (b.dataset.best) arrows.push(uciArrow(b.dataset.best, C_BEST));
-    var hl = b.dataset.last ? [b.dataset.last.slice(0, 2), b.dataset.last.slice(2, 4)] : [];
-    var mk = b.dataset.lvl && b.dataset.played ? { sq: b.dataset.played.slice(2, 4), lvl: b.dataset.lvl } : null;
-    drawBoard(b, b.dataset.fen, { flip: b.dataset.flip === "1", arrows: arrows.filter(Boolean), highlight: hl, label: b.dataset.label, marker: mk });
-  });
-
-  // ------------------------------------------------------------ Online-Account: Button klappt Link + Begruendung auf
+  // --- Online-Account: Button klappt Link + Begründung auf ---
   document.querySelectorAll("[data-acct-toggle]").forEach(function (btn) {
     btn.addEventListener("click", function () {
       var panel = document.getElementById(btn.getAttribute("aria-controls"));
@@ -106,15 +104,12 @@
     });
   });
 
-  // ------------------------------------------------------------ Umschalter (Seg-Controls)
+  // --- Umschalter (Seg-Controls) ---
   document.querySelectorAll("[data-seg]").forEach(function (seg) {
     var group = seg.dataset.seg;
     seg.querySelectorAll("button").forEach(function (btn) {
       btn.addEventListener("click", function () {
         seg.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-selected", b === btn ? "true" : "false"); });
-        document.querySelectorAll("[data-panel-group='" + group + "']").forEach(function (p) {
-          p.hidden = p.dataset.panel !== btn.dataset.value;
-        });
         if (group === "tree") renderTree(btn.dataset.value, "");
         if (group === "src") { treeState.src = btn.dataset.value; renderTree(treeState.color, ""); }
         if (group === "dna") {
@@ -127,7 +122,7 @@
     });
   });
 
-  // ------------------------------------------------------------ Belege
+  // --- Belege ---
   var FACTS = {};
   (D.facts || []).forEach(function (f) { FACTS[f.id] = f.text; });
   document.querySelectorAll(".cb-ev button").forEach(function (b) {
@@ -144,7 +139,7 @@
     });
   });
 
-  // ------------------------------------------------------------ Eroeffnungsbaum
+  // --- Eröffnungsbaum ---
   var treeState = { color: "white", path: "", src: "otb" };
   function TREES() { return treeState.src === "online" && D.trees_online ? D.trees_online : D.trees; }
   function numbered(path) {
@@ -154,10 +149,10 @@
   function renderTree(color, path) {
     var host = document.getElementById("cb-explorer");
     if (!host) return;
-    treeState.color = color; treeState.path = path;
+    treeState.color = color;
+    treeState.path = path;
     var nodes = TREES()[color].nodes, nd = nodes[path];
     if (!nd) return;
-    var oppMoves = color === "white" ? 0 : 1;   // Halbzug-Paritaet, an der ER zieht
     drawBoard(host.querySelector(".cb-board"), nd.fen, { flip: color === "white", highlight: nd.uci ? [nd.uci.slice(0, 2), nd.uci.slice(2, 4)] : [],
       arrows: (nd.children || []).slice(0, 4).map(function (c) { var k = nodes[c.path]; return k && k.uci ? [k.uci.slice(0, 2), k.uci.slice(2, 4), C_MOVE] : null; }).filter(Boolean) });
     // Brotkrumen
@@ -180,7 +175,6 @@
     var list = host.querySelector(".cb-moves");
     list.innerHTML = "";
     var ply = toks.length;
-    var hisTurn = (ply % 2) === oppMoves;
     if (!nd.children || !nd.children.length) {
       list.innerHTML = '<p class="cb-note">Ende der erfassten Partien in dieser Linie.</p>';
       gameLinks(list, color, toks);
@@ -195,10 +189,10 @@
       if (k.eval != null) {
         evTxt = (k.eval > 0 ? "+" : k.eval < 0 ? "−" : "") + Math.abs(k.eval / 100).toFixed(2).replace(".", ",");
       }
-      b.innerHTML = '<span><b>' + label + '</b></span>' +
+      b.innerHTML = '<span><b>' + esc(label) + '</b></span>' +
         '<span class="tb-bar"><i style="--w:' + pct + '%;--c:' + (color === "white" ? "var(--c-white)" : "var(--c-black)") + '"></i></span>' +
         '<span class="num">' + c.n + '×</span><span class="num">' + (k.score_pct != null ? k.score_pct + " %" : "–") + '</span>' +
-        '<span class="num cb-move__ev">' + evTxt + '</span>';
+        '<span class="num cb-move__ev">' + esc(evTxt) + '</span>';
       b.title = (k.name || "") + (k.eval != null ? " · Engine " + (k.eval / 100).toFixed(2) : "");
       b.onclick = function () { renderTree(color, c.path); };
       list.appendChild(b);
@@ -247,7 +241,7 @@
   var viewer = document.getElementById("cb-viewer");
   var ex = document.getElementById("cb-explorer");
   if (ex) {
-    // Navigation wie im Partie-Viewer: zurueck = ein Zug, vor = haeufigste Fortsetzung (erstes Kind)
+    // Navigation wie im Partie-Viewer: zurück = ein Zug, vor = häufigste Fortsetzung (erstes Kind)
     function treeBack() { var p = treeState.path; if (p) renderTree(treeState.color, p.indexOf(" ") > -1 ? p.slice(0, p.lastIndexOf(" ")) : ""); }
     function treeNext() { var nd = TREES()[treeState.color].nodes[treeState.path]; if (nd && nd.children && nd.children.length) renderTree(treeState.color, nd.children[0].path); }
     function treeEnd() {
@@ -268,7 +262,7 @@
       e.preventDefault();
     });
   }
-  // Wer bekommt die Pfeiltasten? Der Bereich (Baum oder Partie-Viewer) mit dem groesseren sichtbaren Anteil.
+  // Wer bekommt die Pfeiltasten? Der Bereich (Baum oder Partie-Viewer) mit dem größeren sichtbaren Anteil.
   function visShare(el) {
     if (!el) return 0;
     var r = el.getBoundingClientRect(), h = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
@@ -287,7 +281,7 @@
     return a >= b ? t : v;
   }
 
-  // ------------------------------------------------------------ Partie-Viewer
+  // --- Partie-Viewer ---
   var V = { id: null, ply: 0 };
   function gameById(id) { for (var i = 0; i < D.games.length; i++) if (D.games[i].id === id) return D.games[i]; }
   function fenAfter(moves, ply) {
@@ -324,31 +318,36 @@
     if (!m) { info.innerHTML = ""; }
     else {
       var no = Math.floor((V.ply - 1) / 2) + 1, mover = (V.ply % 2 === 1) ? "." : "…";
-      var txt = "<b>" + no + mover + m.san + "</b>";
+      var txt = "<b>" + no + mover + esc(m.san) + "</b>";
       if (m.cp != null || m.mate != null) {
         var ev = m.mate != null ? (m.mate === 0 ? "Matt" : "#" + m.mate) : ((m.cp > 0 ? "+" : "") + (m.cp / 100).toFixed(2));
-        txt += " · Engine " + ev + " · Erwartungswert für " + D.player_short + " " + Math.round(100 * m.exp) + " %";
-      } else { txt += " · Online-Partie (ohne Engine-Analyse)"; }
-      if (m.lvl) txt += " · <b style='color:var(--lvl-" + m.lvl + ")'>" + GLYPHS[m.lvl] + " " + LVL[m.lvl] + "</b>" + (m.best ? " – besser " + m.best : "");
+        txt += " · Engine " + esc(ev) + " · Erwartungswert für " + esc(D.player_short) + " " + Math.round(100 * m.exp) + " %";
+      } else { txt += g.online ? " · Online-Partie (ohne Engine-Analyse)" : " · Keine Engine-Analyse"; }
+      if (m.lvl) txt += " · <b style='color:var(--lvl-" + m.lvl + ")'>" + GLYPHS[m.lvl] + " " + LVL[m.lvl] + "</b>" + (m.best ? " – besser " + esc(m.best) : "");
       if (m.tip) txt += " · Kipp-Punkt";
-      if (m.clk != null) txt += " · Uhr: " + Math.floor(m.clk / 60) + ":" + ("0" + Math.floor(m.clk % 60)).slice(-2);
       info.innerHTML = txt;
     }
     var mk = viewer.querySelector(".cb-graph .marker");
     if (mk) { var x = moves.length ? (V.ply / moves.length) * 600 : 0; mk.setAttribute("x1", x); mk.setAttribute("x2", x); }
   }
   function openGame(id) {
-    V.id = id; V.ply = 0;
     var g = gameById(id), moves = D.viewer[id];
+    if (!g || !moves) return;
+    V.id = id;
+    V.ply = 0;
     viewer.querySelectorAll(".cb-gcard").forEach(function (c) { c.setAttribute("aria-pressed", c.dataset.id === id ? "true" : "false"); });
     var sel = viewer.querySelector("[data-gselect]"); if (sel) sel.value = id;
     var card = viewer.querySelector(".cb-gcard[data-id='" + id + "']");
     if (card && !card.hidden) { var grid = card.parentElement; grid.scrollTop = card.offsetTop - grid.offsetTop - 8; }
-    viewer.querySelector(".cb-vhead").innerHTML = "<b>" + g.white + " – " + g.black + "</b>";
+    var headEl = viewer.querySelector(".cb-vhead");
+    headEl.innerHTML = "";
+    var headB = document.createElement("b");
+    headB.textContent = (g.white || "") + " – " + (g.black || "");
+    headEl.appendChild(headB);
     var ml = viewer.querySelector(".cb-mlist"), html = "";
     moves.forEach(function (m, i) {
       if (i % 2 === 0) html += "<span class='no'>" + (i / 2 + 1) + ".</span>";
-      html += "<span class='mv" + (m.own ? " own" : "") + (m.lvl ? " " + m.lvl : "") + "' data-ply='" + (i + 1) + "'>" + m.san +
+      html += "<span class='mv" + (m.own ? " own" : "") + (m.lvl ? " " + m.lvl : "") + "' data-ply='" + (i + 1) + "'>" + esc(m.san) +
         (m.lvl ? "<span class='gl'>" + GLYPHS[m.lvl] + "</span>" : "") + "</span> ";
     });
     ml.innerHTML = html;
@@ -362,7 +361,7 @@
     // Erwartungswert-Verlauf aus Sicht des Gegners
     var gh = viewer.querySelector(".cb-graph"), W = 600, H = 88, n = moves.length || 1;
     if (!moves.length || moves[0].exp == null) {
-      gh.innerHTML = "<p class='cb-note'>Online-Partie: keine Engine-Kurve. " + (g.url ? "<a href='" + g.url + "' target='_blank' rel='noopener'>Auf der Plattform öffnen</a>" : "") + "</p>";
+      gh.innerHTML = "<p class='cb-note'>" + (g.online ? "Online-Partie: keine Engine-Kurve. " : "Keine Engine-Kurve (Partie nicht mit Engine analysiert). ") + (g.url ? "<a href='" + esc(g.url) + "' target='_blank' rel='noopener'>Auf der Plattform öffnen</a>" : "") + "</p>";
       showPly(0); return;
     }
     var pts = [[0, H / 2]].concat(moves.map(function (m, i) { return [(i + 1) / n * W, (1 - m.exp) * H]; }));
@@ -443,13 +442,7 @@
       if (e.key === "ArrowRight") { showPly(V.ply + 1); e.preventDefault(); }
       if (e.key === "ArrowLeft") { showPly(V.ply - 1); e.preventDefault(); }
     });
-    document.querySelectorAll("[data-open-game]").forEach(function (a) {
-      a.addEventListener("click", function (e) {
-        e.preventDefault(); openGame(a.dataset.openGame); showPly(+a.dataset.ply || 0);
-        viewer.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
-    // Sprung aus dem Eroeffnungsbaum: Filter so stellen, dass die Partie sichtbar ist, dann an der Stellung oeffnen
+    // Sprung aus dem Eröffnungsbaum: Filter so stellen, dass die Partie sichtbar ist, dann an der Stellung öffnen
     jumpToGame = function (id, ply) {
       var src = gameById(id).online ? "online" : "otb";
       if (F.src !== src) {
@@ -466,10 +459,10 @@
       viewer.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     var firstOtb = viewer.querySelector(".cb-gcard[data-src='otb']") || viewer.querySelector(".cb-gcard");
-    openGame(firstOtb.dataset.id);
+    if (firstOtb) openGame(firstOtb.dataset.id);
   }
 
-  // ------------------------------------------------------------ Hell/Dunkel (Standard: hell)
+  // --- Hell/Dunkel (Standard: hell) ---
   var root = document.documentElement;
   try { var saved = localStorage.getItem("cb-theme"); if (saved === "dark" || saved === "light") root.dataset.theme = saved; } catch (e) {}
   document.querySelectorAll("[data-theme-toggle]").forEach(function (b) {
@@ -479,7 +472,7 @@
     });
   });
 
-  // ------------------------------------------------------------ Navigation aktiv markieren
+  // --- Navigation aktiv markieren ---
   var links = document.querySelectorAll(".cb-nav a");
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (es) {

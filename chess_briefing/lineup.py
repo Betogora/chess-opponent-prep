@@ -1,4 +1,4 @@
-"""Mannschaftsaufstellungen einlesen (fuer chess-opponent-team-prep).
+"""Mannschaftsaufstellungen einlesen (für chess-opponent-team-prep).
 
 Quellen:
   * Ligaserver-Mannschaftsseite (nsv-online.de, schachbezirk-hannover.de und andere Seiten mit derselben Software):
@@ -62,7 +62,7 @@ def parse_ligaserver(html: str, url: str) -> dict:
         break
     if not players:
         raise ValueError(f"Keine Aufstellung (Nr./Name/DWZ) gefunden: {url}")
-    # Mannschaftsname: Ueberschrift ist oft die Liga; der Name steht dann im Seitentitel/Brotkrumen
+    # Mannschaftsname: Überschrift ist oft die Liga; der Name steht dann im Seitentitel/Brotkrumen
     crumbs = [x.get_text(" ", strip=True) for x in soup.select("h1, h2, h3, .breadcrumb li, title")]
     name = next((c for c in crumbs if c and not re.search(r"\d{4}/\d{4}", c) and len(c) < 60), team)
     return {"team": name, "source": url, "players": players}
@@ -135,6 +135,6 @@ def team_slug(name: str) -> str:
 
 
 def player_input(p: dict) -> str:
-    """Eingabe fuer die Stufe: FIDE-ID vor Link vor Name ('Nachname, Vorname' versteht identify)."""
+    """Eingabe für die Stufe: FIDE-ID vor Link vor Name ('Nachname, Vorname' versteht identify)."""
     return str(p.get("fide_id") or p.get("input") or p["name"])
 

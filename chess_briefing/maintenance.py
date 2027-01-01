@@ -1,4 +1,4 @@
-"""Einrichtung und Weitergabe: setup (Stockfish laden), doctor (Umgebung pruefen), pack (Zip ohne private Daten)."""
+"""Einrichtung und Weitergabe: setup (Stockfish laden), doctor (Umgebung prüfen), pack (Zip ohne private Daten)."""
 from __future__ import annotations
 
 import io
@@ -18,11 +18,11 @@ MIN_PY = (3, 12)
 REQUIRED = ("chess", "requests", "bs4")
 
 
-# ---------------------------------------------------------------- setup
+# --- setup ---
 def _asset_score(name: str, sysname: str | None = None, machine: str | None = None) -> int:
-    """Passendes Stockfish-Archiv fuer dieses System waehlen (hoeher = besser, -1 = passt nicht).
-    Ab Stockfish 19: je System ein "universal"-Archiv (linux-x86-64-universal, macos-universal, ...), das zur Laufzeit
-    den besten Befehlssatz waehlt. Aeltere Releases: ubuntu-/macos-m1-apple-silicon-/windows-x86-64-avx2-Archive."""
+    """Passendes Stockfish-Archiv für dieses System wählen (höher = besser, -1 = passt nicht).
+    Ab Stockfish 19: je System ein "universal"-Archiv, das zur Laufzeit den besten Befehlssatz wählt.
+    Ältere Releases: ubuntu-/macos-m1-apple-silicon-/windows-x86-64-avx2-Archive."""
     n = name.lower()
     sysname = (sysname or platform.system()).lower()
     machine = (machine or platform.machine()).lower()
@@ -31,12 +31,12 @@ def _asset_score(name: str, sysname: str | None = None, machine: str | None = No
         return -1
     arm = "arm" in machine or "aarch64" in machine
     if sysname == "darwin":
-        if "universal" in n:            # ein Archiv fuer Intel und Apple Silicon
+        if "universal" in n:            # ein Archiv für Intel und Apple Silicon
             return 4
         return 3 if (arm and ("apple-silicon" in n or "m1" in n)) or (not arm and "x86-64" in n) else -1
     if arm:
         return (4 if "universal" in n else 2) if ("arm" in n or "aarch64" in n) else -1
-    if "x86-64" not in n:               # schliesst arm64-, riscv64- und andere Archive aus
+    if "x86-64" not in n:               # schließt arm64-, riscv64- und andere Archive aus
         return -1
     for score, key in ((4, "universal"), (3, "avx2"), (2, "bmi2")):
         if key in n:
@@ -75,7 +75,7 @@ def setup(force: bool = False) -> int:
     return 0 if eng else 1
 
 
-# ---------------------------------------------------------------- doctor
+# --- doctor ---
 def doctor(quiet: bool = False, need_engine: bool = True) -> int:
     problems = []
 
@@ -129,8 +129,9 @@ def doctor(quiet: bool = False, need_engine: bool = True) -> int:
     return 1 if problems else 0
 
 
-# ---------------------------------------------------------------- pack
-INCLUDE = ["briefing.py", "prep.py", "requirements.txt", "README.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".env.example",
+# --- pack ---
+INCLUDE = ["briefing.py", "prep.py", "requirements.txt", "README.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+           ".env.example", "LICENSE", "docs/Schach_DNA_6_Eigenschaften_Uebersicht.pdf",
            "chess_briefing", "skills", "tests", ".claude/skills"]
 EXCLUDE_PARTS = {"__pycache__", ".pytest_cache"}
 

@@ -1,14 +1,13 @@
 """Stockfish-Analyse jeder Stellung (Bewertung, WDL, bester Zug, Hauptvariante) mit Cache.
 
-Unterschiede zu opponent-prep:
-  * Tiefenlimit statt Zeitlimit (reproduzierbar), Arbeit in festen Abschnitten auf mehrere Stockfish-Prozesse verteilt
-    (je Thread eine Instanz; Python-Arbeitsprozesse mit offener Engine beenden sich unter Windows nicht sauber).
-  * Matt-Stellungen werden ohne Engine korrekt bewertet (dort lag der 19.999-Bauern-Fehler).
-  * Bester Zug + kurze Hauptvariante je Stellung -> konkrete Verbesserungen in den Schluesselstellungen.
+* Tiefenlimit statt Zeitlimit (reproduzierbar), Arbeit in festen Abschnitten auf mehrere Stockfish-Prozesse verteilt
+  (je Thread eine Instanz; Python-Arbeitsprozesse mit offener Engine beenden sich unter Windows nicht sauber).
+* Matt-Stellungen werden ohne Engine direkt bewertet.
+* Bester Zug + kurze Hauptvariante je Stellung für konkrete Verbesserungen in den Schlüsselstellungen.
 
-Ablauf je Partie (zwei Durchgaenge, jeder Abschnitt mit leerem Hash -> Ergebnis unabhaengig von der Verteilung):
+Ablauf je Partie (zwei Durchgänge, jeder Abschnitt mit leerem Hash -> Ergebnis unabhängig von der Verteilung):
   1. Vorab: alle Stellungen in ENGINE_SHALLOW_DEPTH.
-  2. Nachrechnen: nur verdaechtige Zuege (umkaempfte Stellung, Verlust > TRIAGE_LOSS) beide Stellungen in ENGINE_DEPTH.
+  2. Nachrechnen: nur verdächtige Züge (umkämpfte Stellung, Verlust > TRIAGE_LOSS) beide Stellungen in ENGINE_DEPTH.
      Liegen beide Stellungen im selben Abschnitt, rechnet der Vorab-Auftrag sie gleich danach mit warmem Hash nach.
 """
 from __future__ import annotations
@@ -43,15 +42,15 @@ def _terminal(board: chess.Board) -> dict | None:
     return None
 
 
-# ---------------------------------------------------------------- Prozesse
+# --- Prozesse ---
 class _PowerThrottling(ctypes.Structure):
     _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
 
 
 def tune_process(pid: int) -> None:
-    """Engine-Prozess fuer Dauerlast einstellen, ohne den Rechner zu blockieren.
-    Windows: Energiedrosselung (EcoQoS) aus - sonst landen Hintergrundprozesse auf Hybrid-CPUs nur auf den
-    Sparkernen -, Prioritaet "niedriger als normal" auf allen Kernen (Windows teilt die Kerne nach Prioritaet; ein fest
+    """Engine-Prozess für Dauerlast einstellen, ohne den Rechner zu blockieren.
+    Windows: Energiedrosselung (EcoQoS) aus – sonst landen Hintergrundprozesse auf Hybrid-CPUs nur auf den
+    Sparkernen –, Priorität "niedriger als normal" auf allen Kernen (Windows teilt die Kerne nach Priorität; ein fest
     ausgesparter Kern 0 kostete auf Hybrid-CPUs einen schnellen Kern). Andere Systeme: nice 10."""
     try:
         if sys.platform == "win32":
@@ -77,7 +76,7 @@ def tune_process(pid: int) -> None:
 
 @contextmanager
 def _slot(slot_dir: Path | None, n: int):
-    """Rechnerweiter Engine-Platz: parallele prepare-Laeufe teilen sich ENGINE_WORKERS Plaetze (Sperrdateien)."""
+    """Rechnerweiter Engine-Platz: parallele prepare-Läufe teilen sich ENGINE_WORKERS Plätze (Sperrdateien)."""
     if slot_dir is None:
         yield
         return
@@ -119,7 +118,7 @@ def _slot(slot_dir: Path | None, n: int):
                 if others_waiting():
                     time.sleep(0.6)   # fair teilen: ein wartender anderer Lauf bekommt den Platz zuerst
             return
-        me.touch()             # "ich warte" (frisch gehalten, damit verwaiste Marken nach 3 s nicht zaehlen)
+        me.touch()             # "ich warte" (frisch gehalten, damit verwaiste Marken nach 3 s nicht zählen)
         time.sleep(0.3)
 
 
@@ -156,8 +155,8 @@ def _position(info, board: chess.Board) -> dict:
 def _run_job(eng: chess.engine.SimpleEngine, job: tuple, slot_dir: Path | None, slots: int) -> tuple[dict, dict]:
     """Ein Abschnitt: Stellungen `indices` einer Partie in fester Tiefe, frischer Hash (ucinewgame).
     deep = (Tiefe, (erste, letzte Stellung des Abschnitts), bekannte Vorab-Ergebnisse, Stellungen mit Cache-Treffer):
-    verdaechtige Zuege, deren beide Stellungen im Abschnitt liegen, gleich danach mit demselben, warmen Hash nachrechnen
-    (gemessen 16 % schneller als mit leerem Hash). Rueckgabe: Vorab-Ergebnisse, Nachrechnung."""
+    verdächtige Züge, deren beide Stellungen im Abschnitt liegen, gleich danach mit demselben, warmen Hash nachrechnen
+    (gemessen 16 % schneller als mit leerem Hash). Rückgabe: Vorab-Ergebnisse, Nachrechnung."""
     key, ucis, indices, depth, multipv, deep = job
     want, last = set(indices), max(indices)
     span = deep[1] if deep else (0, -1)
@@ -176,7 +175,7 @@ def _run_job(eng: chess.engine.SimpleEngine, job: tuple, slot_dir: Path | None, 
             deep_depth, (lo, hi), known, skip = deep
             full = [out.get(i) or known.get(i) for i in range(lo, hi + 1)]
             if all(full):
-                for i in (lo + k for k in suspects(full)):   # lo ist gerade -> Weiss am Zug wie in suspects()
+                for i in (lo + k for k in suspects(full)):   # lo ist gerade -> Weiß am Zug wie in suspects()
                     if i not in skip:
                         deep_out[i] = _position(eng.analyse(boards[i], chess.engine.Limit(depth=deep_depth), game=key),
                                                 boards[i])
@@ -184,7 +183,7 @@ def _run_job(eng: chess.engine.SimpleEngine, job: tuple, slot_dir: Path | None, 
 
 
 def _engine_thread(engine_path: str, jobs: queue.Queue, done: queue.Queue, slot_dir: Path | None, slots: int) -> None:
-    """Je Thread eine eigene Stockfish-Instanz (eigener Prozess -> echte Parallelitaet); Ende mit None."""
+    """Je Thread eine eigene Stockfish-Instanz (eigener Prozess -> echte Parallelität); Ende mit None."""
     try:
         eng = _open_engine(engine_path)
     except Exception as ex:  # noqa: BLE001
@@ -200,9 +199,9 @@ def _engine_thread(engine_path: str, jobs: queue.Queue, done: queue.Queue, slot_
         eng.quit()
 
 
-# ---------------------------------------------------------------- Planung
+# --- Planung ---
 def chunks(indices: list[int], size: int) -> list[list[int]]:
-    """Feste Abschnitte nach Stellungsnummer (0..size-1, size..2*size-1, ...), unabhaengig von der Auswahl."""
+    """Feste Abschnitte nach Stellungsnummer (0..size-1, size..2*size-1, ...), unabhängig von der Auswahl."""
     out: dict[int, list[int]] = {}
     for i in sorted(indices):
         out.setdefault(i // size, []).append(i)
@@ -215,7 +214,7 @@ def _exp_white(p: dict) -> float:
 
 
 def suspects(pos: list[dict]) -> list[int]:
-    """Stellungen fuer die tiefe Nachrechnung: vor und nach jedem Zug, der in einer umkaempften Stellung
+    """Stellungen für die tiefe Nachrechnung: vor und nach jedem Zug, der in einer umkämpften Stellung
     (Erwartungswert des Ziehenden TRIAGE_LIVE) nach der Vorab-Rechnung mehr als TRIAGE_LOSS verliert."""
     lo, hi = config.TRIAGE_LIVE
     idx = set()
@@ -233,8 +232,8 @@ _ids_lock = threading.Lock()
 
 
 def engine_id(path: Path | None = None) -> str:
-    """UCI-Name der Engine ("Stockfish 19"), je Binary (Pfad, Groesse, Zeitstempel) in cache/engine_id.json gemerkt.
-    Schluessel fuer Stellungs- und Partie-Cache: ein neues Binary unter gleichem Dateinamen bekommt so nie die
+    """UCI-Name der Engine ("Stockfish 19"), je Binary (Pfad, Größe, Zeitstempel) in cache/engine_id.json gemerkt.
+    Schlüssel für Stellungs- und Partie-Cache: ein neues Binary unter gleichem Dateinamen bekommt so nie die
     Bewertungen des alten. Nur beim ersten Aufruf je Binary startet ein Engine-Prozess."""
     path = path or config.find_engine()
     if not path:
@@ -265,10 +264,9 @@ def engine_id(path: Path | None = None) -> str:
 
 
 class PositionCache:
-    """Stellungs-Cache ueber Partien und Spieler (SQLite, nur der Hauptthread schreibt). Schluessel: Engine-Version,
-    Tiefe, MultiPV und FEN ohne Zugnummer. Wiederkehrende Eroeffnungsstellungen und Neulaeufe kosten so keine Engine-Zeit.
-    legacy: frueherer Schluessel (Dateiname des Binarys statt Version); solche Eintraege stammen aus der Zeit vor der
-    Versionskennung, wurden mit dem damals installierten Binary gerechnet und werden einmalig auf die Version umgestellt."""
+    """Stellungs-Cache über Partien und Spieler (SQLite, nur der Hauptthread schreibt). Schlüssel: Engine-Version,
+    Tiefe, MultiPV und FEN ohne Zugnummer. Wiederkehrende Eröffnungsstellungen und Neuläufe kosten so keine Engine-Zeit.
+    legacy: früherer Schlüssel (Dateiname des Binarys statt Version); solche Einträge werden einmalig umgestellt."""
 
     def __init__(self, engine_name: str, legacy: str | None = None):
         import sqlite3
@@ -323,9 +321,9 @@ class PositionCache:
 def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
                   workers: int | None = None, force: bool = False,
                   deadline: float | None = None) -> dict[str, list[dict]]:
-    """Je Partie nacheinander: base (alle Stellungen) -> deep (verdaechtige Zuege).
+    """Je Partie nacheinander: base (alle Stellungen) -> deep (verdächtige Züge).
     Bereits bekannte Stellungen kommen aus dem Stellungs-Cache.
-    deadline (time.monotonic): danach keine neuen Ergebnisse mehr abwarten; zurueck kommen nur fertige Partien
+    deadline (time.monotonic): danach keine neuen Ergebnisse mehr abwarten; zurück kommen nur fertige Partien
     (die schnellen Stufen). None = bis alle Partien fertig sind (research)."""
     depth = depth or config.ENGINE_DEPTH
     shallow = min(config.ENGINE_SHALLOW_DEPTH, depth)
@@ -387,7 +385,7 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
         log(f"    {len(results)}/{len(games)} fertig ({el:.0f} s, Rest ~{rest:.0f} s)")
 
     slot_dir = config.CACHE_DIR / "engine_slots"
-    # Reihenfolge: angefangene Partien zuerst (deep), sonst Partie fuer Partie -> Partien werden laufend fertig
+    # Reihenfolge: angefangene Partien zuerst (deep), sonst Partie für Partie -> Partien werden laufend fertig
     jobq, doneq = queue.PriorityQueue(), queue.Queue()
     order = {gid: k for k, gid in enumerate(todo)}
     seq = itertools.count()
@@ -415,7 +413,7 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
                                             deep_hit) if warm else None)
 
     def advance(gid):
-        """Naechste Stufe einer Partie, sobald die laufende keine offenen Auftraege mehr hat."""
+        """Nächste Stufe einer Partie, sobald die laufende keine offenen Aufträge mehr hat."""
         while gid in todo and todo[gid]["left"] == 0:
             st = todo[gid]
             n = len(st["g"]["ucis"]) + 1
@@ -426,7 +424,7 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
                 st["stage"] = "deep"
                 if depth > shallow:
                     # warm im Vorab-Auftrag gerechnet sind schon alle Paare innerhalb eines Abschnitts; hier bleiben
-                    # Paare ueber eine Abschnittsgrenze und Stellungen aus dem Stellungs-Cache
+                    # Paare über eine Abschnittsgrenze und Stellungen aus dem Stellungs-Cache
                     stage(gid, "deep", [i for i in suspects([st["base"][i] for i in range(n)]) if i not in st["deep"]],
                           depth, 1)
             else:
@@ -465,7 +463,7 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
                 pcache.put(fens(st), deep_out, depth, 1)
             advance(gid)
     finally:
-        while not jobq.empty():          # bei Abbruch offene Auftraege verwerfen
+        while not jobq.empty():          # bei Abbruch offene Aufträge verwerfen
             try:
                 jobq.get_nowait()
             except queue.Empty:
@@ -473,7 +471,7 @@ def analyse_games(games: list[dict], cache_dir: Path, depth: int | None = None,
         for _ in threads:
             jobq.put(((9, 0), next(seq), None))
         for t in threads:
-            t.join(timeout=60 if deadline is None else 1)   # mit Zeitgrenze nicht auf laufende Auftraege warten
+            t.join(timeout=60 if deadline is None else 1)   # mit Zeitgrenze nicht auf laufende Aufträge warten
         if pcache.hits:
             log(f"  Stellungs-Cache: {pcache.hits} Stellungen ohne Engine")
         pcache.close()
@@ -485,14 +483,17 @@ def engine_label() -> str:
 
 
 def check_line(san_line: str, depth: int = 22, multipv: int = 3) -> dict:
-    """Zugfolge pruefen (fuer Theorie-Empfehlungen): Bewertung + beste Fortsetzungen."""
+    """Zugfolge prüfen (für Theorie-Empfehlungen): Bewertung + beste Fortsetzungen."""
     import re
+    eng_path = config.find_engine()
+    if not eng_path:
+        raise SystemExit("Stockfish nicht gefunden (tools/stockfish, BRIEFING_ENGINE oder PATH).")
     b = chess.Board()
     for tok in san_line.replace("…", " ").split():
         tok = re.sub(r"^\d+\.+", "", tok)
         if tok:
             b.push_san(tok)
-    eng = chess.engine.SimpleEngine.popen_uci(str(config.find_engine()))
+    eng = chess.engine.SimpleEngine.popen_uci(str(eng_path))
     try:
         tune_process(eng.transport.get_pid())
         eng.configure({"Threads": max(1, (config.ENGINE_WORKERS or 1)), "Hash": 256})
@@ -503,6 +504,7 @@ def check_line(san_line: str, depth: int = 22, multipv: int = 3) -> dict:
     cands = []
     for i in infos:
         sc = i["score"].white()
-        cands.append({"eval": sc.score(mate_score=10000), "mate": sc.mate(), "pv": b.variation_san(i["pv"][:8])})
+        pv = i.get("pv") or []
+        cands.append({"eval": sc.score(mate_score=10000), "mate": sc.mate(), "pv": b.variation_san(pv[:8]) if pv else ""})
     return {"line": san_line, "fen": b.fen(), "to_move": "white" if b.turn else "black",
             "depth": depth, "engine": name, "candidates": cands}

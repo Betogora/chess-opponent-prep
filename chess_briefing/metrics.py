@@ -9,7 +9,6 @@ Konventionen:
 from __future__ import annotations
 
 import math
-import re
 import statistics as st
 from collections import Counter, defaultdict
 
@@ -21,7 +20,7 @@ from .openings import family, label_for_player, name_line
 PHASES = ["Eröffnung", "Mittelspiel", "Endspiel"]
 
 
-# ---------------------------------------------------------------- Helfer
+# --- Helfer ---
 def _exp(wdl) -> float:
     w, d, l = wdl
     t = (w + d + l) or 1
@@ -29,17 +28,19 @@ def _exp(wdl) -> float:
 
 
 def _win_pct(cp: float) -> float:
+    """Gewinnwahrscheinlichkeit (0..100) nach Lichess-Logistikfunktion."""
     cp = max(-1000, min(1000, cp))
     return 50 + 50 * (2 / (1 + math.exp(-0.00368208 * cp)) - 1)
 
 
 def _move_accuracy(wp_before: float, wp_after: float) -> float:
+    """Zuggenauigkeit (0..100) aus dem Win%-Verlust nach Lichess-Formel."""
     d = max(0.0, wp_before - wp_after)
     return max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * d) - 3.1669))
 
 
 def _pieces(board: chess.Board) -> int:
-    """Leicht- und Schwerfiguren beider Seiten (ohne Bauern und Koenige)."""
+    """Leicht- und Schwerfiguren beider Seiten (ohne Bauern und Könige)."""
     return chess.popcount(board.occupied & ~board.pawns & ~board.kings)
 
 
@@ -93,8 +94,8 @@ def _mixedness(board: chess.Board) -> int:
 
 def phases_for(ucis: list[str]) -> list[str]:
     """Phase je Zug (Stellung VOR dem Zug) nach Lichess Divider.scala:
-    Mittelspiel ab Halbzug 8 bei <= 10 Leicht-/Schwerfiguren, ausgeduennter Grundreihe,
-    2x2-Durchmischung > 150 oder spaetestens nach Zug 15; Endspiel ab <= 6 Figuren."""
+    Mittelspiel ab Halbzug 8 bei <= 10 Leicht-/Schwerfiguren, ausgedünnter Grundreihe,
+    2x2-Durchmischung > 150 oder spätestens nach Zug 15; Endspiel ab <= 6 Figuren."""
     b = chess.Board()
     out, phase = [], 0
     for u in ucis:
@@ -109,37 +110,6 @@ def phases_for(ucis: list[str]) -> list[str]:
         out.append(PHASES[phase])
         b.push(chess.Move.from_uci(u))
     return out
-
-
-def _increment(tc: str) -> int | None:
-    m = re.search(r"\+(\d+)", tc or "")
-    return int(m.group(1)) if m else None
-
-
-def infer_increment(clocks: list) -> int:
-    """Inkrement aus Uhrzeiten schaetzen: groesster kleiner Zuwachs (<= 60 s) zwischen zwei eigenen Zuegen."""
-    gains = []
-    for i in range(2, len(clocks)):
-        a, b = clocks[i - 2], clocks[i]
-        if a is not None and b is not None and 0 < b - a <= 60:
-            gains.append(b - a)
-    if not gains:
-        return 0
-    g = max(gains)   # Uhren sind auf Sekunden gerundet und der Zug kostet Zeit -> auf uebliche Inkremente aufrunden
-    return next((c for c in (2, 3, 5, 10, 15, 20, 30, 60) if c >= g), int(round(g)))
-
-
-def time_control_label(g: dict) -> str:
-    """'90+30' aus Startuhr und Inkrement (Minuten + Sekunden), sonst TimeControl-Header."""
-    c = g.get("clocks") or []
-    if g.get("time_control"):
-        tc = g["time_control"]
-        m = re.match(r"(\d+)\+(\d+)", tc)
-        return f"{int(m.group(1)) // 60}+{m.group(2)}" if m else tc
-    if c and c[0]:
-        base = round((c[0] - (g.get("increment_s") or 0)) / 60 / 5) * 5
-        return f"{base}+{g.get('increment_s') or 0}"
-    return "?"
 
 
 def _structure(board: chess.Board) -> dict:
@@ -159,15 +129,10 @@ def _structure(board: chess.Board) -> dict:
             "queens_on": bool(board.pieces(chess.QUEEN, chess.WHITE) or board.pieces(chess.QUEEN, chess.BLACK))}
 
 
-# ---------------------------------------------------------------- je Partie
+# --- je Partie ---
 def annotate_game(g: dict, pos: list[dict]) -> dict:
     ucis = g["ucis"]
     phases = phases_for(ucis)
-    inc = _increment(g.get("time_control", ""))
-    clocks = g.get("clocks") or []
-    if inc is None and clocks:
-        inc = infer_increment(clocks)
-    g["increment_s"] = inc
     moves = []
     queen_trade_move = None
     b = chess.Board()
@@ -188,10 +153,6 @@ def annotate_game(g: dict, pos: list[dict]) -> dict:
             level = "blunder" if loss > config.EXP_BLUNDER else "mistake" if loss > config.EXP_MISTAKE \
                 else "inaccuracy" if loss > config.EXP_INACCURACY else ""
         acc = _move_accuracy(_win_pct(before), _win_pct(after))
-        clk = clocks[i] if i < len(clocks) else None
-        spent = None
-        if clk is not None and i >= 2 and i - 2 < len(clocks) and clocks[i - 2] is not None:
-            spent = max(0.0, clocks[i - 2] - clk + (inc or 0))
         san = g["sans"][i]
         moves.append({
             "ply": i + 1, "move_no": b.fullmove_number, "white": white_moves, "san": san, "uci": u,
@@ -201,13 +162,13 @@ def annotate_game(g: dict, pos: list[dict]) -> dict:
             "live": live, "level": level, "accuracy": round(acc, 1),
             "best_san": pb.get("best_san"), "best_uci": pb.get("best"), "pv": pb.get("pv", []),
             "reply_pv": pa.get("pv", [])[:6],
-            "is_best": pb.get("best") == u, "clock": clk, "spent": spent,
+            "is_best": pb.get("best") == u,
             "own": white_moves == g["is_white"],
         })
         b.push(chess.Move.from_uci(u))
         if queen_trade_move is None and not b.pieces(chess.QUEEN, chess.WHITE) and not b.pieces(chess.QUEEN, chess.BLACK):
             queen_trade_move = b.fullmove_number
-    # Kipp-Punkte: Fehler + Bestand (naechste eigene Zuege bleiben unter 0.5)
+    # Kipp-Punkte: Fehler + Bestand (nächste eigene Züge bleiben unter 0.5)
     for side in (True, False):
         seq = [m for m in moves if m["white"] == side]
         for k, m in enumerate(seq):
@@ -219,8 +180,17 @@ def annotate_game(g: dict, pos: list[dict]) -> dict:
     eco = eco or g.get("eco", "")
     own = [m for m in moves if m["own"]]
     opp = [m for m in moves if not m["own"]]
-    exp_seq = [m["exp_before"] for m in own]
-    # Struktur beim Uebergang ins Mittelspiel (erster Mittelspielzug) und Endspiel-Typ
+    # Alle Brettstellungen inkl. Endstellung nach dem letzten Halbzug aus Spielersicht mitnehmen:
+    # sonst fehlen sofortige Aufgaben direkt nach einem eigenen Gewinnzug oder eigenen Patzer.
+    if moves and own:
+        first_exp = moves[0]["exp_before"] if moves[0]["own"] else round(1.0 - moves[0]["exp_before"], 4)
+        exp_seq = [first_exp] + [
+            m["exp_after"] if m["own"] else round(1.0 - m["exp_after"], 4)
+            for m in moves
+        ]
+    else:
+        exp_seq = []
+    # Struktur beim Übergang ins Mittelspiel (erster Mittelspielzug) und Endspiel-Typ
     mid_idx = next((k for k, p in enumerate(phases) if p != "Eröffnung"), None)
     struct = None
     if mid_idx is not None:
@@ -243,16 +213,15 @@ def annotate_game(g: dict, pos: list[dict]) -> dict:
         "opp_tipping": sum(1 for m in opp if m["tipping"]),
         "structure": struct, "endgame": endgame, "queen_trade_move": queen_trade_move,
         "exp_after_opening": after_opening, "plies": len(moves),
-        "has_clock": any(m["clock"] is not None for m in own),
     }
 
 
 def viewer_moves(g: dict, a: dict) -> list[dict]:
-    """Zugdaten fuer den Partie-Viewer (Turnier und online gleich)."""
+    """Zugdaten für den Partie-Viewer (Turnier und online gleich)."""
     return [{"san": m["san"], "uci": m["uci"], "fen": m["fen_before"], "cp": m["cp_after"], "mate": m["mate_after"],
              "exp": round(m["exp_after"] if m["white"] == g["is_white"] else 1 - m["exp_after"], 4),
              "lvl": m["level"], "tip": m["tipping"], "own": m["own"], "best": m["best_san"], "best_uci": m["best_uci"],
-             "clk": m["clock"], "ph": m["phase"]} for m in a["moves"]]
+             "ph": m["phase"]} for m in a["moves"]]
 
 
 def _endgame_type(b: chess.Board) -> str:
@@ -267,7 +236,7 @@ def _endgame_type(b: chess.Board) -> str:
     return "Bauernendspiel"
 
 
-# ---------------------------------------------------------------- Aggregation
+# --- Aggregation ---
 def _pct(a, b):
     return round(100 * a / b, 1) if b else None
 
@@ -306,7 +275,7 @@ def color_stats(games: list[dict], ann: dict[str, dict], white: bool) -> dict:
     # Verwertung / Widerstand
     winning_all = [g for g in gs if (ann[g["id"]]["max_exp"] or 0) >= 0.80]
     losing_all = [g for g in gs if (ann[g["id"]]["min_exp"] if ann[g["id"]]["min_exp"] is not None else 1) <= 0.20]
-    # Verwertung/Widerstand nur mit bekanntem Ergebnis; Faelle ohne Ergebnis werden getrennt gezaehlt
+    # Verwertung/Widerstand nur mit bekanntem Ergebnis; Fälle ohne Ergebnis werden getrennt gezählt
     winning = [g for g in winning_all if g["player_score"] is not None]
     losing = [g for g in losing_all if g["player_score"] is not None]
     after_open = [ann[g["id"]]["exp_after_opening"] for g in gs if ann[g["id"]]["exp_after_opening"] is not None]
@@ -338,64 +307,9 @@ def color_stats(games: list[dict], ann: dict[str, dict], white: bool) -> dict:
     }
 
 
-def trouble_threshold(g: dict) -> float:
-    """Zeitnot-Schwelle in Sekunden: immer relativ 10 % der Grundzeit (Fallback TIME_TROUBLE_SEC ohne Uhr-Startwert)."""
-    c = g.get("clocks") or []
-    base = (c[0] + (g.get("increment_s") or 0)) if c and c[0] else None
-    return (config.TIME_TROUBLE_SHARE * base) if base else config.TIME_TROUBLE_SEC
-
-
-def time_stats(games: list[dict], ann: dict[str, dict]) -> dict:
-    gs = [g for g in games if ann[g["id"]]["has_clock"]]
-    if not gs:
-        return {"games": 0}
-    marks = {}
-    for mv in (20, 30, 40):
-        vals = []
-        for g in gs:
-            own = [m for m in ann[g["id"]]["moves"] if m["own"] and m["move_no"] == mv and m["clock"] is not None]
-            if own:
-                vals.append(own[0]["clock"])
-        marks[mv] = {"n": len(vals), "avg_min": round(st.mean(vals) / 60, 1) if vals else None,
-                     "min_min": round(min(vals) / 60, 1) if vals else None}
-    trouble_games, err_tt, mv_tt, err_norm, mv_norm = 0, 0, 0, 0, 0
-    longest = []
-    for g in gs:
-        own = [m for m in ann[g["id"]]["moves"] if m["own"] and m["clock"] is not None]
-        thr = trouble_threshold(g)
-        if any(m["clock"] < thr and m["move_no"] <= 40 for m in own):
-            trouble_games += 1
-        for m in own:
-            bad = m["level"] in ("mistake", "blunder")
-            if m["clock"] < thr:
-                mv_tt += 1
-                err_tt += bad
-            else:
-                mv_norm += 1
-                err_norm += bad
-        for m in own:
-            if m["spent"] is not None:
-                longest.append({"game": g["id"], "move_no": m["move_no"], "san": m["san"], "white": m["white"],
-                                "spent_min": round(m["spent"] / 60, 1), "phase": m["phase"], "level": m["level"]})
-    longest.sort(key=lambda x: -x["spent_min"])
-    by_phase = defaultdict(list)
-    for g in gs:
-        for m in ann[g["id"]]["moves"]:
-            if m["own"] and m["spent"] is not None:
-                by_phase[m["phase"]].append(m["spent"])
-    return {
-        "games": len(gs), "time_controls": sorted({time_control_label(g) for g in gs}),
-        "clock_at": marks, "trouble_games": trouble_games,
-        "moves_in_trouble": mv_tt, "errors_in_trouble": err_tt,
-        "moves_normal": mv_norm, "errors_normal": err_norm,
-        "avg_spent_by_phase_min": {ph: round(st.mean(v) / 60, 1) for ph, v in by_phase.items() if v},
-        "longest_thinks": longest[:6],
-    }
-
-
 def _picks_per_game(moves: list[dict], per_game: int) -> list[tuple[dict, bool]]:
-    """Hoechstens per_game Fehler einer Partie: zuerst der letzte entscheidende (danach kam sein Erwartungswert
-    nie mehr auf das Niveau vor dem Fehler zurueck), dann weitere entscheidende, dann der groesste uebrige Fehler."""
+    """Höchstens per_game Fehler einer Partie: zuerst der letzte entscheidende (danach kam sein Erwartungswert
+    nie mehr auf das Niveau vor dem Fehler zurück), dann weitere entscheidende, dann der größte übrige Fehler."""
     own = [m for m in moves if m["own"]]
     errs = [m for m in own if m["level"] in ("mistake", "blunder")]
 
@@ -419,7 +333,7 @@ def key_moments(games: list[dict], ann: dict[str, dict], limit: int = 10, per_ga
                 "move_no": m["move_no"], "ply": m["ply"], "san": m["san"], "best_san": m["best_san"],
                 "pv": m["pv"][:6], "fen": m["fen_before"], "phase": m["phase"], "level": m["level"],
                 "exp_before": m["exp_before"], "exp_after": m["exp_after"], "loss": m["loss"],
-                "tipping": m["tipping"], "decisive": dec, "clock_min": round(m["clock"] / 60, 1) if m["clock"] is not None else None,
+                "tipping": m["tipping"], "decisive": dec,
                 "uci": m["uci"], "best_uci": m["best_uci"],
                 "refutation": m["reply_pv"], "cp_after": m["cp_after"], "mate_after": m["mate_after"],
             })
@@ -448,7 +362,7 @@ def opponent_errors(games: list[dict], ann: dict[str, dict]) -> dict:
 
 
 def _score(scores: list) -> int | None:
-    """Score in % nur ueber Partien mit Ergebnis; None, wenn keine ein Ergebnis hat."""
+    """Score in % nur über Partien mit Ergebnis; None, wenn keine ein Ergebnis hat."""
     s = [x for x in scores if x is not None]
     return round(100 * sum(s) / len(s)) if s else None
 

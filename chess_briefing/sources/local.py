@@ -1,4 +1,4 @@
-"""Lokale PGNs: output/players/<slug>/inbox/*.pgn (ausser chessbase_* und chessresults_*, die liest die jeweilige Quelle)
+"""Lokale PGNs: output/players/<slug>/inbox/*.pgn (außer chessbase_* und chessresults_*, die liest die jeweilige Quelle)
 und der Sammelordner pgn/. Manuelle Importe wie snoopchess_*.pgn (oft ohne Datum, Event, Ergebnis "*") laufen hier.
 
 Sammel-PGNs werden nach dem Spieler gefiltert (Name stark oder FIDE-ID).

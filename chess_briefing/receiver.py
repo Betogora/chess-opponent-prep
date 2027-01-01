@@ -1,14 +1,14 @@
-"""Lokaler PGN-Empfaenger fuer den Browser-Schritt (ChessBase) – ohne Download-Dialog und ohne Agenten-Kontext.
+"""Lokaler PGN-Empfänger für den Browser-Schritt (ChessBase) – ohne Download-Dialog und ohne Agenten-Kontext.
 
-Ablauf: `python briefing.py receive <slug>` startet den Empfaenger. Der Agent oeffnet im Browser die ChessBase-
-Profilseite und fuehrt dort receiver_js() aus: das Skript laedt die PGN wie ein normaler Seitenbesucher (keine
-Umgehung der Bot-Pruefung) und schickt sie als Formular (POST) an http://127.0.0.1:<port>/upload/chessbase_<slug>.pgn.
-Das ist ein gewoehnlicher Seitenwechsel: kein Download-Dialog, kein Popup, kein Text durch den Agenten-Kontext.
-Der Empfaenger nimmt nur genau diese Datei an (nur von 127.0.0.1), schreibt sie nach output/players/<slug>/inbox/ und
+Ablauf: `python briefing.py receive <slug>` startet den Empfänger. Der Agent öffnet im Browser die ChessBase-
+Profilseite und führt dort receiver_js() aus: das Skript lädt die PGN wie ein normaler Seitenbesucher (keine
+Umgehung der Bot-Prüfung) und schickt sie als Formular (POST) an http://127.0.0.1:<port>/upload/chessbase_<slug>.pgn.
+Das ist ein gewöhnlicher Seitenwechsel: kein Download-Dialog, kein Popup, kein Text durch den Agenten-Kontext.
+Der Empfänger nimmt nur genau diese Datei an (nur von 127.0.0.1), schreibt sie nach output/players/<slug>/inbox/ und
 beendet sich danach (oder nach der Zeitgrenze).
 
 Warum kein fetch()/iframe: Browser sperren Anfragen einer https-Seite an lokale Adressen (Private Network Access);
-der eingebettete Browser der Claude-App oeffnet window.open() im selben Tab. Formular-Navigationen sind davon frei.
+der eingebettete Browser der App öffnet window.open() im selben Tab. Formular-Navigationen sind davon frei.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ DONE_PAGE = ("<!doctype html><meta charset='utf-8'><title>PGN übernommen</title
 
 
 def receiver_js(ident, port: int = PORT) -> str:
-    """In der ChessBase-Profilseite ausfuehren: laedt die PGN und schickt sie per Formular an den Empfaenger."""
+    """In der ChessBase-Profilseite ausführen: lädt die PGN und schickt sie per Formular an den Empfänger."""
     from .sources.chessbase import pgn_path_on_site
     name = f"chessbase_{ident.slug}.pgn"
     return ("(async () => { const pgn = await (await fetch('" + pgn_path_on_site(ident) + "')).text(); "
@@ -91,7 +91,7 @@ def serve(slug: str, timeout: float = 180, port: int = PORT) -> Path | None:
 
 
 def run(inp: str, timeout: float = 180, fide_id=None) -> int:
-    """CLI: Empfaenger fuer einen Spieler starten und den Befehl fuer die Browser-Seite ausgeben."""
+    """CLI: Empfänger für einen Spieler starten und den Befehl für die Browser-Seite ausgeben."""
     from .identify import resolve
     ident = resolve(inp, fide_id=fide_id)
     log(f"   Empfänger bereit für {ident.display}: {ident.chessbase_url} öffnen und dort ausführen:\n     {receiver_js(ident)}")

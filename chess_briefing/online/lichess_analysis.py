@@ -1,9 +1,8 @@
 """Lichess-Serveranalyse -> Stellungsformat von engine.py, damit Online-Partien ohne lokales Stockfish
-durch metrics.annotate_game laufen (Fehlerklassen, Kipp-Punkte, Uhr, Schluesselstellungen, Viewer-Kurve).
+durch metrics.annotate_game laufen (Fehlerklassen, Kipp-Punkte, Schlüsselstellungen, Viewer-Kurve).
 
-Lichess-Export (evals=true): analysis[i] = Bewertung NACH Halbzug i (Weiss-Sicht, cp oder mate);
-bei Fehlern zusaetzlich best (UCI) und variation (SAN) = was STATT Halbzug i besser war.
-clocks: Restzeit des Ziehenden nach jedem Halbzug in Hundertstelsekunden.
+Lichess-Export (evals=true): analysis[i] = Bewertung NACH Halbzug i (Weiß-Sicht, cp oder mate);
+bei Fehlern zusätzlich best (UCI) und variation (SAN) = was STATT Halbzug i besser war.
 """
 from __future__ import annotations
 
@@ -12,7 +11,7 @@ import chess.engine
 
 from ..engine import MATE_CP, _terminal
 
-START_CP = 20   # Grundstellung (Stockfish ~ +0.2); Lichess liefert dafuer keinen Wert
+START_CP = 20   # Grundstellung (Stockfish ~ +0.2); Lichess liefert dafür keinen Wert
 
 
 def _score(cp=None, mate=None) -> chess.engine.Score:
@@ -23,7 +22,7 @@ def positions(g: dict) -> list[dict] | None:
     """Liste mit len(ucis)+1 Stellungen ({cp, mate, wdl, best, best_san, pv}) oder None ohne Analyse."""
     an = g.get("analysis") or []
     n = len(g["ucis"])
-    if len(an) < n - 1:            # letzte Stellung (Matt) fehlt manchmal; sonst unvollstaendig -> keine Auswertung
+    if len(an) < n - 1:            # letzte Stellung (Matt) fehlt manchmal; sonst unvollständig -> keine Auswertung
         return None
     b = chess.Board()
     sc0 = _score(START_CP)
@@ -39,7 +38,7 @@ def positions(g: dict) -> list[dict] | None:
             t = {"cp": sc.score(mate_score=MATE_CP), "mate": sc.mate(), "wdl": list(_wdl(sc, b.ply())),
                  "best": None, "best_san": None, "pv": []}
         pos.append(t)
-    for i, e in enumerate(an[:n]):           # besserer Zug gehoert zur Stellung VOR Halbzug i
+    for i, e in enumerate(an[:n]):           # besserer Zug gehört zur Stellung VOR Halbzug i
         if e.get("best"):
             var = (e.get("variation") or "").split()
             pos[i].update(best=e["best"], best_san=var[0] if var else None, pv=var[:8])
@@ -52,11 +51,8 @@ def _wdl(score: chess.engine.Score, ply: int) -> tuple[int, int, int]:
 
 
 def as_game(g: dict) -> dict:
-    """Online-Datensatz um die Felder ergaenzen, die metrics.annotate_game erwartet."""
-    cl = g.get("clocks_cs") or []
+    """Online-Datensatz um die Felder ergänzen, die metrics.annotate_game erwartet."""
     out = dict(g)
-    out["clocks"] = [c / 100 for c in cl[:len(g["ucis"])]] if cl else []
-    out["time_control"] = g.get("time_control") or ""
     out["opening_header"] = (g.get("opening") or {}).get("name", "")
     out["eco"] = (g.get("opening") or {}).get("eco", "")
     return out

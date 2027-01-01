@@ -72,7 +72,7 @@ python briefing.py prepare "<FIDE-ID | Name | Profil-Link>"     # mehrere Gegner
 ### 2. ChessBase-Partien (nur wenn gemeldet)
 ChessBase lässt Skripte nicht durch (Bot-Prüfung). Die Pipeline umgeht das nicht, sondern meldet
 `ChessBase braucht den Browser`; ein normaler Browser lädt die Seite ohne Interaktion.
-1. Profilseite öffnen: `output/players/<slug>/sources.json` → `hint.open`.
+1. Profilseite öffnen: `output/players/<slug>/research/sources.json` → `hint.open`.
 2. CAPTCHA? **Nicht selbst lösen** – den Nutzer bitten, es anzuklicken.
 3. Schnellster Weg: in der Seite `hint.download_in_page` ausführen (Download `chessbase_<slug>.pgn` in den
    Download-Ordner, siehe [scout-fast](../chess-opponent-scout-fast/SKILL.md#chessbase-pgn-beschaffen)); dann die Datei nach
@@ -107,7 +107,7 @@ Einen Account **nie** als sicher bezeichnen, solange es keinen Namens- oder FIDE
   (Blitz gegen Schnellschach+). Repertoire-Wechsel (neue Züge im letzten Jahr) und Blitz-Abweichungen dort ablesen.
 - **Spielqualität:** Stichprobe von 100 Partien – Zeitraum in 12 gleiche Abschnitte, je Abschnitt gleiche Quote,
   darin lange Bedenkzeit zuerst, bereits von Lichess analysierte Partien bevorzugt. Diese Partien laufen wie
-  Turnierpartien durch die Auswertung (Online-Fehlerbild, Zeit, Schlüsselstellungen, Viewer).
+  Turnierpartien durch die Auswertung (Online-Fehlerbild, Schlüsselstellungen, Viewer).
 Die Fund-Partien (Vereinsturniere) dienen nur der Zuordnung. Online-Belege O… beschreiben **Online-Gewohnheiten**;
 im Matchplan Online-Trends mit Jahr nennen („seit 2026 meist 1…d6“).
 
@@ -121,10 +121,10 @@ geprüfte Accounts mit Konfidenz und Grund der Ablehnung, was noch helfen würde
 `inbox/`, Account-Hinweis in `accounts.json`). Ein „leerer“ Bericht ist ausdrücklich erlaubt und besser als ein
 Matchplan aus ein, zwei Partien. Liefert der Nutzer nichts nach, ist der Gegner damit abgeschlossen.
 
-### 4. Matchplan schreiben (Stufe B, token-minimal)
+### 4. Matchplan schreiben
 Nutze mit `.env`-Key `python briefing.py plan <slug>` (oder `--llm-plan` bei `prepare`): zustandsloser Single-Shot-Aufruf
 mit lokaler Validierung und max. 1 Reparatur-Versuch. Ohne `.env`-Key lies die kompakte
-`output/players/<slug>/research/dossier.md` (enthält alle Belege `F…`/`O…`/`P…`/`M…` und Schach-DNA-Scores ohne
+`output/players/<slug>/research/dossier.md` (enthält alle Belege `F…`/`O…`/`P…`/`M…`/`E…` und Schach-DNA-Scores ohne
 redundante Vollbäume) und schreibe `output/players/<slug>/research/matchplan.json` im **Kompakt-Format** (maximal
 **3 Stichpunkte** in `bullets` je Farbe) nach
 [references/matchplan-schema.md](references/matchplan-schema.md) im Stil von [references/writing-guide.md](references/writing-guide.md).
@@ -132,25 +132,26 @@ redundante Vollbäume) und schreibe `output/players/<slug>/research/matchplan.js
 Arbeitsweise, die gute Pläne liefert:
 1. **Muster vor Einzelfällen:** Schlüsselstellungen (K…) mit ähnlicher Widerlegung zusammenfassen
    (z. B. „zentraler Bauernhebel trifft ihn“). Das ist der wertvollste Befund.
-2. **Plan nach Phasen vor Eröffnung:** Wo ist er stark/schwach, tauschen oder komplex halten, wie die Uhr gegen ihn
-   nutzen (Pflicht: `Mittelspiel`, `Zeit`, `Abwicklung`/`Endspiel`; höchstens ein `Eröffnung`-Schritt).
-   Eröffnungskarten je Farbe: seine Linien (Baum) → sein erster Fehler/Abweichpunkt → was ich spiele.
+2. **Drei präzise Stichpunkte je Farbe (`bullets`):**
+   - `Eröffnung`: seine häufigsten Linien (Baum) → erster Fehler/Abweichpunkt → was ich spiele.
+   - `Mittelspiel`: wo liegt seine Stärke/Schwäche (Taktik-Schärfe vs. Ruhige Position, Kipp-Punkte, Stellungstyp)?
+   - `Druck & Endspiel`: tauschen oder komplex halten, Vorteils-Verwertung und Zähigkeit.
 3. **Theorie-Empfehlungen immer prüfen**, bevor sie in den Plan kommen:
    `python briefing.py line <slug> "1.e4 c5 2.d4 cxd4 3.c3" --scope white|black` → Beleg E…
    (`--scope black` = betrifft ihn mit Schwarz → gehört in `as_white`).
-4. **Online-Account übernommen?** Dann je Baustein (Ziel, Eröffnungskarte, Plan-Schritt, Vermeiden) ein Feld
-   `online` ergänzen, wo die Online-Daten etwas Eigenes sagen – nur mit O…/E…-Belegen. Besonders wertvoll:
-   Linien „nur online“ (Überraschungsgefahr), „Turnier + online“ (sichere Prognose), online schwache Linien.
+4. **Online-Account übernommen?** Dann bei passenden Stichpunkten ein Feld `bullets[i].online` ergänzen,
+   wo die Online-Daten etwas Eigenes sagen – nur mit O…/E…-Belegen. Besonders wertvoll: Linien „nur online“
+   (Überraschungsgefahr), „Turnier + online“ (sichere Prognose), online schwache Linien.
    Keine Fehlerquoten/Zeitverhalten aus Blitz auf das Turnier übertragen.
-5. Gegenbefunde ernst nehmen (z. B. Zeitnot ohne Zeitnotfehler ist kein Hebel).
+5. Gegenbefunde ernst nehmen (z. B. schwacher Endspiel-Score bei 0 Endspielfehlern).
 
-Hinweis für leistungsschwächere Modelle: Halte dich eng an die Belegtexte, formuliere je Baustein einen Satz
-Handlung + einen Satz Begründung mit Zahl und Stichprobe. Lieber weniger Bausteine als unbelegte.
+Hinweis für leistungsschwächere Modelle: Halte dich eng an die Belegtexte, formuliere je Stichpunkt eine klare
+Handlung mit Zahl und Stichprobe. Lieber weniger Behauptungen als unbelegte.
 
 ### 5. Prüfen und rendern
 ```bash
 python briefing.py validate <slug>     # muss "✓ Matchplan gültig" melden
-python briefing.py render <slug>       # mehrere Slugs -> zusätzlich output/players/index.html
+python briefing.py render <slug>       # HTML-Report erzeugen
 python briefing.py render <slug> --no-me   # neutraler Report ohne Zielkorridor (zum Weitergeben)
 ```
 - ✗ = Fehler, beheben. ~ = Warnung (Zahl ohne Beleg, Floskel, zu lang): ebenfalls beheben.
@@ -159,7 +160,7 @@ python briefing.py render <slug> --no-me   # neutraler Report ohne Zielkorridor 
   die übrigen Meldungen inhaltlich prüfen, Plan anpassen und mit `--restamp` neu stempeln.
 
 ### 6. Abschlussbericht an den Nutzer
-Pfad zur HTML-Datei · Datenbasis (Partien je Quelle, Zeitraum, mit Uhrzeiten ja/nein) · Identifikationssicherheit ·
+Pfad zur HTML-Datei · Datenbasis (Partien je Quelle, Zeitraum) · Identifikationssicherheit ·
 vermuteter Online-Account mit Konfidenz · offene Punkte (CAPTCHA, fehlgeschlagene Quellen) · drei Kernpunkte.
 
 ## Regeln

@@ -1,4 +1,4 @@
-"""Lichess- und Chess.com-Zugriffe (nur oeffentliche Endpunkte; optional LICHESS_TOKEN aus der Umgebung/.env).
+"""Lichess- und Chess.com-Zugriffe (nur öffentliche Endpunkte; optional LICHESS_TOKEN aus der Umgebung/.env).
 
 Einheitliches Partieformat:
   {id, platform, white, black, sans, ucis, result, date, speed, url, white_rating, black_rating}
@@ -17,7 +17,7 @@ import chess
 import chess.pgn
 
 from .. import config
-from ..util import fetch, host_gate, log, session, strip_accents
+from ..util import fetch, host_gate, log, read_dotenv, session, strip_accents
 
 LI = "https://lichess.org"
 CC = "https://api.chess.com/pub"
@@ -25,19 +25,13 @@ _ABBR = {"sk": "schachklub", "sv": "schachverein", "sf": "schachfreunde", "sc": 
 
 
 _TOKEN_KEY = re.compile(r"^LICHESS_TOKEN(_\w+)?$")
-_tok_idx = 0      # aktiver Token; bei 429 wird auf den naechsten gewechselt
+_tok_idx = 0      # aktiver Token; bei 429 wird auf den nächsten gewechselt
 
 
 def _tokens() -> list[tuple[str, str]]:
     """Alle Lichess-Tokens als (Name, Wert): LICHESS_TOKEN zuerst, dann LICHESS_TOKEN_2, _3, … aus Umgebung und .env
     (Umgebung gewinnt). Leere Werte und Dubletten fallen weg."""
-    found: dict[str, str] = {}
-    env = config.ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            k, sep, v = line.strip().partition("=")
-            if sep and _TOKEN_KEY.match(k.strip()):
-                found[k.strip()] = v.strip().strip('"')
+    found = {k: v for k, v in read_dotenv().items() if _TOKEN_KEY.match(k)}
     found.update({k: v.strip() for k, v in os.environ.items() if _TOKEN_KEY.match(k)})
     order = sorted(found, key=lambda k: (k != "LICHESS_TOKEN", len(k), k))
     out, seen = [], set()
@@ -181,9 +175,8 @@ def _lichess_rec(g: dict) -> dict | None:
             "white_rating": g["players"]["white"].get("rating"), "black_rating": g["players"]["black"].get("rating"),
             # Team-Battles: Team des Spielers (sonst fehlt das Feld)
             "white_team": g["players"]["white"].get("team"), "black_team": g["players"]["black"].get("team"),
-            # nur beim Account-Export gesetzt (evals/clocks/opening=true); Tournier-Exporte lassen sie leer
-            "analysis": g.get("analysis"), "clocks_cs": g.get("clocks"), "opening": g.get("opening"),
-            "time_control": f"{g['clock']['initial']}+{g['clock']['increment']}" if g.get("clock") else ""}
+            # nur beim Account-Export gesetzt (evals/opening=true); Turnier-Exporte lassen sie leer
+            "analysis": g.get("analysis"), "opening": g.get("opening")}
 
 
 def lichess_team_members(team_id: str) -> list[str]:
@@ -223,7 +216,7 @@ def lichess_autocomplete(term: str) -> list[str]:
     return [x["name"] for x in d.get("result", [])]
 
 
-ANALYSIS_PARAMS = {"evals": "true", "clocks": "true", "opening": "true"}
+ANALYSIS_PARAMS = {"evals": "true", "opening": "true"}
 
 
 def _lichess_request(method: str, url: str, **kw) -> str:
@@ -256,7 +249,7 @@ def _lichess_request(method: str, url: str, **kw) -> str:
 
 
 def lichess_user_games(username: str, since_days: int, max_games: int) -> list[dict]:
-    """Neueste Partien (nur Zuege), z. B. fuer den Fingerabdruck weiterer Teammitglieder. 24 h Cache."""
+    """Neueste Partien (nur Züge), z. B. für den Fingerabdruck weiterer Teammitglieder. 24 h Cache."""
     cache = config.CACHE_DIR / "lichess_games" / f"{username.lower()}_recent_{since_days}_{max_games}.ndjson"
     if cache.exists() and time.time() - cache.stat().st_mtime < 24 * 3600:
         txt = cache.read_text(encoding="utf-8")
@@ -271,10 +264,10 @@ def lichess_user_games(username: str, since_days: int, max_games: int) -> list[d
 
 
 def lichess_all_games(username: str, since_days: int, cap: int) -> list[dict]:
-    """ALLE Partien (Blitz/Schnell/Klassisch, nur Zuege) der letzten since_days Tage - Grundlage fuer die
-    vollstaendige Zaehlung je Stellung (wie der Spieler-Explorer im Analysebrett, aber ohne Token).
+    """ALLE Partien (Blitz/Schnell/Klassisch, nur Züge) der letzten since_days Tage – Grundlage für die
+    vollständige Zählung je Stellung (wie der Spieler-Explorer im Analysebrett, aber ohne Token).
 
-    Rohdaten werden je Account gespeichert; spaetere Laeufe laden nur Partien seit der neuesten bekannten nach.
+    Rohdaten werden je Account gespeichert; spätere Läufe laden nur Partien seit der neuesten bekannten nach.
     Offizieller Export-Endpunkt; util.session() meldet sich als Anwendung."""
     cache = config.CACHE_DIR / "lichess_games" / f"{username.lower()}_all.ndjson"
     rows = {g["id"]: g for g in _ndjson(cache.read_text(encoding="utf-8"))} if cache.exists() else {}
@@ -300,7 +293,7 @@ def lichess_all_games(username: str, since_days: int, cap: int) -> list[dict]:
 
 
 def lichess_games_by_ids(ids: list[str]) -> dict[str, dict]:
-    """Partien mit Serveranalyse, Uhr und Eroeffnung per ID nachladen (offizieller Sammelexport, <= 300 je Anfrage)."""
+    """Partien mit Serveranalyse und Eröffnung per ID nachladen (offizieller Sammelexport, <= 300 je Anfrage)."""
     out = {}
     cdir = config.CACHE_DIR / "lichess_games" / "analysed"
     cdir.mkdir(parents=True, exist_ok=True)
@@ -322,7 +315,7 @@ def lichess_games_by_ids(ids: list[str]) -> dict[str, dict]:
 
 
 def lichess_analysed_ids(username: str, since_days: int) -> set[str]:
-    """IDs der Partien mit Lichess-Serveranalyse (Export mit analysed=true, ohne Zuege). 24 h Cache."""
+    """IDs der Partien mit Lichess-Serveranalyse (Export mit analysed=true, ohne Züge). 24 h Cache."""
     cache = config.CACHE_DIR / "lichess_games" / f"{username.lower()}_analysed_{since_days}.txt"
     if cache.exists() and time.time() - cache.stat().st_mtime < 24 * 3600:
         return set(cache.read_text(encoding="utf-8").split())
@@ -356,14 +349,14 @@ def check_token() -> tuple[bool, str]:
     return ok_any, "; ".join(parts)
 
 
-# Bedenkzeit-Rang fuer die Stichprobe: lange Partien zuerst (Bullet ist schon beim Laden ausgeschlossen)
+# Bedenkzeit-Rang für die Stichprobe: lange Partien zuerst (Bullet ist schon beim Laden ausgeschlossen)
 SPEED_RANK = {"correspondence": 0, "daily": 0, "classical": 0, "rapid": 1, "blitz": 2}
 
 
 def sample_stratified(games: list[dict], n: int, bins: int = 12, analysed: set[str] | frozenset = frozenset()) -> list[dict]:
     """Deterministische Stichprobe: Zeitraum in `bins` gleich lange Abschnitte, je Abschnitt gleiche Quote
     (Rest wandert in Abschnitte mit genug Partien). Innerhalb eines Abschnitts lange Bedenkzeit zuerst,
-    bei gleicher Bedenkzeit bereits analysierte Partien; jede Gruppe wieder gleichmaessig ueber die Zeit."""
+    bei gleicher Bedenkzeit bereits analysierte Partien; jede Gruppe wieder gleichmäßig über die Zeit."""
     if len(games) <= n:
         return sorted(games, key=lambda g: (g["date"], g["id"]), reverse=True)
     gs = sorted(games, key=lambda g: (g["date"], g["id"]))
@@ -393,7 +386,7 @@ def sample_stratified(games: list[dict], n: int, bins: int = 12, analysed: set[s
 
 
 def sample_evenly(games: list[dict], n: int) -> list[dict]:
-    """Deterministische Stichprobe: n Partien gleichmaessig ueber die Zeit (neueste zuerst sortiert)."""
+    """Deterministische Stichprobe: n Partien gleichmäßig über die Zeit (neueste zuerst sortiert)."""
     gs = sorted(games, key=lambda g: (g["date"], g["id"]), reverse=True)
     if len(gs) <= n:
         return gs
@@ -462,7 +455,9 @@ def chesscom_games(u: str, months: int = 24, cap: int = 400) -> list[dict]:
             b = pg.board()
             sans, ucis = [], []
             for mv in pg.mainline_moves():
-                sans.append(b.san(mv)); ucis.append(mv.uci()); b.push(mv)
+                sans.append(b.san(mv))
+                ucis.append(mv.uci())
+                b.push(mv)
             if len(sans) < 4:
                 continue
             res = pg.headers.get("Result", "*")

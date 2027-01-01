@@ -1,4 +1,4 @@
-"""Eroeffnungsnamen (Lichess chess-openings, CC0) und Eroeffnungsbaum aus Sicht des Gegners."""
+"""Eröffnungsnamen (Lichess chess-openings, CC0) und Eröffnungsbaum aus Sicht des Gegners."""
 from __future__ import annotations
 
 import csv
@@ -12,7 +12,7 @@ from . import config
 
 @lru_cache(maxsize=1)
 def _book() -> dict[str, tuple[str, str, int]]:
-    """EPD -> (ECO, Name, Halbzuege). Bei mehreren Namen fuer dieselbe Stellung gewinnt der kuerzere Pfad."""
+    """EPD -> (ECO, Name, Halbzüge). Bei mehreren Namen für dieselbe Stellung gewinnt der kürzere Pfad."""
     book = {}
     for f in sorted(config.DATA_DIR.glob("eco_*.tsv")):
         with f.open(encoding="utf-8") as fh:
@@ -34,7 +34,7 @@ def _book() -> dict[str, tuple[str, str, int]]:
 
 
 def name_line(ucis: list[str], max_ply: int = 30) -> tuple[str, str, int]:
-    """Tiefster Buchtreffer der ersten max_ply Halbzuege -> (ECO, Name, Halbzug des Treffers)."""
+    """Tiefster Buchtreffer der ersten max_ply Halbzüge -> (ECO, Name, Halbzug des Treffers)."""
     book = _book()
     b = chess.Board()
     best = ("", "", 0)
@@ -51,7 +51,7 @@ def family(name: str) -> str:
 
 
 def label_for_player(g: dict) -> str:
-    """Kurzlabel aus Sicht des Gegners: 'Mit Weiss: 1.e4' / 'gegen 1.d4: ...Nf6 2.c4 g6'"""
+    """Kurzlabel aus Sicht des Gegners: 'Mit Weiß: 1.e4' / 'gegen 1.d4: ...Nf6 2.c4 g6'"""
     s = g["sans"]
     if g["is_white"]:
         return f"1.{s[0]}"
@@ -62,9 +62,9 @@ def build_tree(games: list[dict], color_white: bool, analysis: dict, max_ply: in
                keep_games: bool = True, min_n: int = 1, keep_ids: set[str] | frozenset = frozenset()) -> dict:
     """Baum der Partien, in denen der Gegner die Farbe color_white hatte.
 
-    Knoten-Schluessel = Zugfolge (SAN mit Leerzeichen). Je Knoten: Anzahl, Score des Gegners,
-    Bewertung (Weiss-Sicht, cp) aus der Engine, Kinder, Eroeffnungsname, Partie-IDs (keep_games).
-    min_n > 1 entfernt seltene Knoten (fuer den Online-Vollbaum aus Tausenden Partien); Stellungen aus Partien
+    Knoten-Schlüssel = Zugfolge (SAN mit Leerzeichen). Je Knoten: Anzahl, Score des Gegners,
+    Bewertung (Weiß-Sicht, cp) aus der Engine, Kinder, Eröffnungsname, Partie-IDs (keep_games).
+    min_n > 1 entfernt seltene Knoten (für den Online-Vollbaum aus Tausenden Partien); Stellungen aus Partien
     in keep_ids (z. B. die analysierte Stichprobe) bleiben trotzdem erhalten.
     """
     max_ply = max_ply or config.TREE_MAX_PLY
@@ -112,7 +112,7 @@ def build_tree(games: list[dict], color_white: bool, analysis: dict, max_ply: in
             if parent:
                 nd["eco"], nd["name"] = parent["eco"], parent["name"]
         nd["eval"] = round(sum(nd["evals"]) / len(nd["evals"])) if nd["evals"] else None
-        # Score nur ueber Partien mit Ergebnis (manuelle Importe ohne Ergebnis: Result "*")
+        # Score nur über Partien mit Ergebnis (manuelle Importe ohne Ergebnis: Result "*")
         scored = nd["w"] + nd["d"] + nd["l"]
         nd["score_pct"] = round(100 * nd["score"] / scored) if scored else None
         nd["children"] = [{"path": c, "san": c.rsplit(" ", 1)[-1], "n": k}
@@ -133,7 +133,7 @@ def _count(n: dict, g: dict, pos: list | None, ply: int) -> None:
 
 
 def main_lines(tree: dict, min_games: int = 1, max_lines: int = 8) -> list[dict]:
-    """Haeufigste Linien: von der Wurzel immer dem haeufigsten Kind folgen, an jeder Verzweigung neue Linie."""
+    """Häufigste Linien: von der Wurzel immer dem häufigsten Kind folgen, an jeder Verzweigung neue Linie."""
     nodes = tree["nodes"]
     lines = []
 
